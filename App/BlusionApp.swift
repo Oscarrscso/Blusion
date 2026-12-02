@@ -37,6 +37,11 @@ struct BlusionApp: App {
 
     /// 1280x800 where it fits. The Mac trims a new window that is too tall for the screen but not one that is too wide, and
     /// a Dock at the side takes some of the width: nine tenths of the screen leaves room for it.
+    // Xcode 27.2's SDK deprecates UIScreen.main on Mac Catalyst too, and warnings are errors; compilers without @diagnose
+    // (Xcode 26) never warn about it there.
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    #endif
     private static var defaultWindowSize: CGSize {
         #if targetEnvironment(macCatalyst)
         // No scene is connected this early, so there is no screen to reach through one: UIScreen.main is the only way to ask.
