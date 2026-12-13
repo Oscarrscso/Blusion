@@ -418,6 +418,28 @@ enum ExtendedArtworkRenderer {
         return gradient.outputImage
     }
 
+    /// The whole picture at each of `softenedRadii`, for `HeroTextBlur`. A blurred picture needs few pixels, so it is drawn small.
+    static func softened(_ image: UIImage) -> [UIImage] {
+        guard var picture = image.cgImage.map({ CIImage(cgImage: $0) }) ?? image.ciImage else { return [] }
+        picture = picture.oriented(CGImagePropertyOrientation(image.imageOrientation))
+        picture = picture.transformed(by: CGAffineTransform(translationX: -picture.extent.minX, y: -picture.extent.minY))
+        guard picture.extent.width >= 1, picture.extent.height >= 1 else { return [] }
+        let scaler = CIFilter.lanczosScaleTransform()
+        scaler.inputImage = picture.clampedToExtent()
+        scaler.scale = Float(min(1, 960 / picture.extent.width))
+        let bounds = CGRect(x: 0, y: 0, width: max(1, (picture.extent.width * CGFloat(scaler.scale)).rounded()),
+                            height: max(1, (picture.extent.height * CGFloat(scaler.scale)).rounded()))
+        guard let small = scaler.outputImage?.cropped(to: bounds) else { return [] }
+        return softenedRadii.compactMap { share in
+            let blur = CIFilter.gaussianBlur()
+            blur.inputImage = small.clampedToExtent()
+            blur.radius = Float(bounds.width * share)
+            return blur.outputImage.flatMap { context.createCGImage($0, from: bounds) }.map { UIImage(cgImage: $0) }
+        }
+    }
+    /// Growing strengths of blur, as shares of the picture's width: close enough together that one melts into the next.
+    private static let softenedRadii: [CGFloat] = [0.003, 0.007, 0.014]
+
     /// A thin strip from the visible picture's bottom or leading edge, with the card's blur and a dark charcoal veil.
     /// Bottom colours run down the page from where the picture ends, fanning out as they go; leading-edge colours run across it,
     /// retaining their top-to-bottom order.

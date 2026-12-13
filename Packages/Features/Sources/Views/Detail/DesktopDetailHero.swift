@@ -25,6 +25,8 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
     let trailer: (CGFloat) -> Trailer
     @ViewBuilder let synopsis: Synopsis
     @ViewBuilder let information: Information
+    /// Where the text starts over the picture (see `heroTextTop`).
+    @State private var textTop: CGFloat = 0
 
     /// The hero's minimum height; an unfolded synopsis can grow it without clipping the controls.
     private var heroHeight: CGFloat { TitleHero.macHeight(pageHeight: size.height) }
@@ -71,12 +73,18 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
             .padding(.top, Theme.Spacing.xxl)
             .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .bottomLeading)
             .background { artwork }
+            .heroTextSpace()
+    }
+
+    /// The part of the picture behind the metadata, synopsis, controls and ratings.
+    private var textArea: HeroTextArea {
+        .behind(textEnd: contentMargin + Self.textWidth, textTop: textTop, frameWidth: size.width)
     }
 
     private var artwork: some View {
         ZStack(alignment: .bottomLeading) {
             HeroPicture(slot: pictureSlot, isRevealed: isRevealed, contentMode: .fill, alignment: .center, preview: model.preview,
-                        standInFromBackdrop: true, usesSystemSpinner: true)
+                        standInFromBackdrop: true, usesSystemSpinner: true, textArea: textArea)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(DetailHeroScrollZoom(scroll: scroll))
                 .clipped()
@@ -87,6 +95,7 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
                 .init(color: .clear, location: 1),
             ], startPoint: .leading, endPoint: .trailing)
             .allowsHitTesting(false)
+            HeroTextShade(area: textArea)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(LandscapeHeroFade())
@@ -99,25 +108,22 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
     private var textColumn: some View {
         VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
             titleArt
-            // One shade behind the whole block, at the column's own spacing.
-            VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
-                metaLine
-                if showsDetails {
-                    synopsis
-                        .accessibilityIdentifier("detail.overview")
-                }
-                controls
-                if showsDetails {
-                    // The buttons stay over the picture. The reviews a tap opens sit under the hero, in the details, so the hero's clipping
-                    // cannot cut them off.
-                    RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
-                                     openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
-                        model.toggleReviews(site, url: url, isSearch: isSearch)
-                    }
-                    .padding(.top, Theme.Spacing.s)
-                }
+            metaLine
+                .heroTextTop($textTop)
+            if showsDetails {
+                synopsis
+                    .accessibilityIdentifier("detail.overview")
             }
-            .heroTextShade()
+            controls
+            if showsDetails {
+                // The buttons stay over the picture. The reviews a tap opens sit under the hero, in the details, so the hero's clipping
+                // cannot cut them off.
+                RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
+                                 openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
+                    model.toggleReviews(site, url: url, isSearch: isSearch)
+                }
+                .padding(.top, Theme.Spacing.s)
+            }
         }
         .frame(maxWidth: Self.textWidth, alignment: .leading)
         .padding(.leading, contentMargin)

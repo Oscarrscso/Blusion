@@ -26,6 +26,8 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
     @ViewBuilder let trailer: TrailerPanel
     @ViewBuilder let synopsis: Synopsis
     @State private var renderedLogoHeight: CGFloat = TitleHero.logoMaxHeight
+    /// Where the landscape text starts over the picture (see `heroTextTop`).
+    @State private var textTop: CGFloat = 0
     @Environment(\.layoutMetrics) private var metrics
     @Environment(\.isLandscape) private var isLandscape
 
@@ -65,19 +67,16 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
             // The logo keeps the box it was given while loading, so the column under it does not move up when it arrives.
             titleArt(alignment: .leading)
                 .frame(minHeight: TitleHero.landscapeLogoMaxHeight, alignment: .bottomLeading)
-            // One shade behind the whole block, at the column's own spacing.
-            VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
-                controls
-                if showsDetails {
-                    landscapeOverview
-                    RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
-                                     openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
-                        model.toggleReviews(site, url: url, isSearch: isSearch)
-                    }
-                    .padding(.top, Theme.Spacing.xs)
+            controls
+                .heroTextTop($textTop)
+            if showsDetails {
+                landscapeOverview
+                RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
+                                 openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
+                    model.toggleReviews(site, url: url, isSearch: isSearch)
                 }
+                .padding(.top, Theme.Spacing.xs)
             }
-            .heroTextShade()
         }
         .frame(width: TitleHero.landscapeTextWidth(pageWidth: size.width), alignment: .leading)
         .padding(.leading, contentMargin)
@@ -86,6 +85,7 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
         // A minimum, not a fixed height: large text grows the hero rather than clipping it.
         .frame(maxWidth: .infinity, minHeight: landscapeHeroHeight, alignment: .bottomLeading)
         .background { landscapeArt }
+        .heroTextSpace()
     }
 
     /// The least space kept above the text column, clear of the floating back button.
@@ -99,6 +99,7 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
     private var landscapeArt: some View {
         let artWidth = TitleHero.landscapeArtWidth(heroHeight: landscapeHeroHeight, pageWidth: size.width)
         let tint = PlayColourStore.colour(hex: model.playColourHex)
+        let textEnd = contentMargin + TitleHero.landscapeTextWidth(pageWidth: size.width)
         return ZStack(alignment: .trailing) {
             if let tint {
                 LinearGradient(stops: [
@@ -109,7 +110,9 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
                 .transition(.opacity)
             }
             HeroPicture(slot: pictureSlot, isRevealed: isRevealed, contentMode: .fill, alignment: .center, preview: model.preview,
-                        standInFromBackdrop: true, usesSystemSpinner: true)
+                        standInFromBackdrop: true, usesSystemSpinner: true,
+                        textArea: .behind(textEnd: textEnd, textTop: textTop,
+                                          origin: size.width + TitleHero.landscapeBackdropShift - artWidth, frameWidth: artWidth))
                 .frame(width: artWidth)
                 .frame(maxHeight: .infinity)
                 .modifier(DetailHeroScrollZoom(scroll: scroll))
@@ -122,6 +125,8 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
                     ], startPoint: .leading, endPoint: .trailing)
                 }
                 .offset(x: TitleHero.landscapeBackdropShift)
+            // A longer fade than the blur's: beside the picture there is only the page's colour, where a short one showed as a band.
+            HeroTextShade(area: .behind(textEnd: textEnd, textTop: textTop, frameWidth: size.width, rise: 0.45))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         .modifier(LandscapeHeroFade())

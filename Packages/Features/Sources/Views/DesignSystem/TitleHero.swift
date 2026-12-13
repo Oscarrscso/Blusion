@@ -476,6 +476,8 @@ struct HeroPicture: View {
     let standInFromBackdrop: Bool
     /// The title page keeps the system's spinner over its stand-in, as asked; Home's spotlight has the app's thin ring.
     let usesSystemSpinner: Bool
+    /// Where text sits over a filling picture, which blurs towards it.
+    let textArea: HeroTextArea?
     /// The stand-in's address, chosen once when the page opens (see `standInURL(for:)`).
     @State private var standIn: URL?
     @Environment(\.appAppearance) private var appearance
@@ -486,7 +488,7 @@ struct HeroPicture: View {
     @Environment(\.isLandscape) private var isLandscape
 
     init(slot: HeroSlot, isRevealed: Bool, contentMode: ContentMode, alignment: Alignment = TitleHero.imageAlignment, preview: MetaPreview,
-         standInFromBackdrop: Bool = false, usesSystemSpinner: Bool = false) {
+         standInFromBackdrop: Bool = false, usesSystemSpinner: Bool = false, textArea: HeroTextArea? = nil) {
         self.slot = slot
         self.isRevealed = isRevealed
         self.contentMode = contentMode
@@ -494,6 +496,7 @@ struct HeroPicture: View {
         self.preview = preview
         self.standInFromBackdrop = standInFromBackdrop
         self.usesSystemSpinner = usesSystemSpinner
+        self.textArea = textArea
         _standIn = State(initialValue: Self.standInURL(for: preview, backdropOnly: standInFromBackdrop))
     }
 
@@ -565,6 +568,11 @@ struct HeroPicture: View {
                             .resizable()
                             .aspectRatio(contentMode: contentMode)
                             .transition(.identity)
+                    }
+                }
+                .overlay {
+                    if let textArea, case .ready(let image) = slot {
+                        HeroTextBlur(image: image, alignment: alignment, area: textArea)
                     }
                 }
                 .opacity(isRevealed || (usesHeroPosters && hasPicture) ? 1 : 0)
@@ -703,35 +711,103 @@ struct HeroLogo: View {
     }
 }
 
-/// A soft dark blur behind a block of text and controls set over a hero's picture. It fades out well past the block, so no edge shows.
-private struct HeroTextShade: ViewModifier {
-    /// How far the shade runs past the block, and where its solid part stops.
-    private static let reach: CGFloat = 96
-    private static let fade: CGFloat = 64
+/// The part of a hero's picture that its text sits over, in shares of the frame: full strength up to `solid`, gone by `clear`, eased between.
+struct HeroTextArea: Equatable {
+    struct Fade: Equatable {
+        var solid: CGFloat
+        var clear: CGFloat
+    }
+    /// From the leading edge.
+    var across: Fade
+    /// Up from the bottom edge.
+    var up: Fade
 
-    func body(content: Content) -> some View {
-        content.background {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay { Color.black.opacity(0.7) }
-                .mask {
-                    RoundedRectangle(cornerRadius: Self.fade, style: .continuous)
-                        .padding(Self.fade)
-                        .blur(radius: Self.fade / 2)
-                }
-                .padding(-Self.reach)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+    /// The area behind text that ends `textEnd` from the page's leading edge and starts `textTop` of the hero's height above its foot,
+    /// over a frame that starts at `origin`. It keeps close to the text, so the rest of the picture stays sharp. `rise` is how far it fades
+    /// above the text, as a share of the height.
+    static func behind(textEnd: CGFloat, textTop: CGFloat, origin: CGFloat = 0, frameWidth: CGFloat, rise: CGFloat = 0.15) -> HeroTextArea {
+        let width = max(1, frameWidth), end = textEnd - origin
+        return HeroTextArea(across: Fade(solid: (end - 44) / width, clear: (end + 84) / width), up: Fade(solid: textTop, clear: textTop + rise))
+    }
+}
+
+/// An area as a mask. `range` picks a part of its fade, so stacked layers can each stop at a different depth.
+private struct HeroTextMask: View {
+    let area: HeroTextArea
+    var range: ClosedRange<CGFloat> = 0...1
+
+    var body: some View {
+        gradient(area.across, from: .leading, to: .trailing)
+            .mask { gradient(area.up, from: .bottom, to: .top) }
+    }
+
+    private func gradient(_ fade: HeroTextArea.Fade, from start: UnitPoint, to end: UnitPoint) -> LinearGradient {
+        let solid = fade.solid + (fade.clear - fade.solid) * range.lowerBound
+        let clear = fade.solid + (fade.clear - fade.solid) * range.upperBound
+        let steps = 32
+        return LinearGradient(stops: (0...steps).map { step in
+            let location = CGFloat(step) / CGFloat(steps)
+            let progress = min(1, max(0, (location - solid) / max(0.001, clear - solid)))
+            return .init(color: .black.opacity(1 - progress * progress * (3 - 2 * progress)), location: location)
+        }, startPoint: start, endPoint: end)
+    }
+}
+
+/// The hero's picture going softly out of focus behind its text: sharp where the area ends, then blurrier towards the text. Drawn once
+/// for each picture, off the main thread, and laid over the sharp one.
+private struct HeroTextBlur: View {
+    let image: UIImage
+    let alignment: Alignment
+    let area: HeroTextArea
+    @State private var layers: [UIImage] = []
+
+    /// The part of the fade each layer stops in, weakest blur first. They overlap, so no step shows between two strengths.
+    private static let ranges: [ClosedRange<CGFloat>] = [0.45...1, 0.2...0.75, 0...0.5]
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(zip(layers, Self.ranges).enumerated()), id: \.offset) { _, layer in
+                Color.clear
+                    .overlay(alignment: alignment) {
+                        Image(uiImage: layer.0)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
+                    .mask { HeroTextMask(area: area, range: layer.1) }
+                    .transition(.opacity)
+            }
         }
-        // The shade reaches up behind the title's logo, never over it.
-        .zIndex(-1)
+        .task(id: ObjectIdentifier(image)) {
+            let image = image
+            let rendered = await Task.detached(priority: .userInitiated) { ExtendedArtworkRenderer.softened(image) }.value
+            guard !Task.isCancelled else { return }
+            withAnimation(Theme.Motion.fade) { layers = rendered }
+        }
     }
 }
 
 extension View {
-    /// The shade behind a title page's metadata, Play row, synopsis and ratings where they sit over the picture: on Mac, and in landscape.
-    func heroTextShade() -> some View {
-        modifier(HeroTextShade())
+    /// Marks a title page's hero, for `heroTextTop`.
+    func heroTextSpace() -> some View { coordinateSpace(.named("heroText")) }
+
+    /// Reports how far this view's top sits above the foot of its hero, as a share of the hero's height: where the text over the picture
+    /// starts, which moves as a synopsis unfolds.
+    func heroTextTop(_ top: Binding<CGFloat>) -> some View {
+        onGeometryChange(for: CGFloat.self) { geometry in
+            guard let hero = geometry.bounds(of: .named("heroText")), hero.height > 0 else { return 0 }
+            return hero.maxY / hero.height
+        } action: { top.wrappedValue = $0 }
+    }
+}
+
+/// The dark under a title page's text where it sits over the picture, on Mac and in landscape. It follows the blur's shape.
+struct HeroTextShade: View {
+    let area: HeroTextArea
+
+    var body: some View {
+        Color.black.opacity(0.65)
+            .mask { HeroTextMask(area: area) }
+            .allowsHitTesting(false)
     }
 }
 #endif
