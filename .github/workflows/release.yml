@@ -45,15 +45,20 @@ jobs:
           def git(*args):
               return subprocess.check_output(["git", *args], text=True).strip()
 
-          readme = Path("README.md").read_text()
-          found = re.search(r" Blusion (v\.[0-9]+a) </h1>", readme)
-          if not found:
-              raise SystemExit("README is missing the v.<count>a version")
-          version = found.group(1)
-          head = git("rev-parse", "HEAD")
+          version = Path(".github/release-version").read_text().strip()
+          if not re.fullmatch(r"v\.[0-9]+a", version):
+              raise SystemExit(".github/release-version is not a v.<count>a version")
 
-          # A tag on this commit means it is already released. Do not use HEAD^:
-          # that would treat the released commit itself as a new commit.
+          # Publishing a release writes its number into the README on main, so a
+          # commit that differs from a tag only there is already released.
+          def is_released_as(tag_commit):
+              diff = subprocess.run(["git", "diff", "--quiet", tag_commit, "HEAD", "--", ".", ":(exclude)README.md"])
+              if diff.returncode not in (0, 1):
+                  raise SystemExit(f"Could not compare HEAD with {tag_commit}")
+              return diff.returncode == 0
+
+          # Do not use HEAD^: that would treat the released commit itself as a
+          # new commit.
           previous = subprocess.run(
               ["git", "describe", "--tags", "--match", "v.*", "--abbrev=0", "HEAD"],
               capture_output=True, text=True,
@@ -64,7 +69,7 @@ jobs:
           else:
               baseline = previous.stdout.strip()
               baseline_commit = git("rev-parse", f"{baseline}^{{commit}}")
-              changed = baseline_commit != head
+              changed = not is_released_as(baseline_commit)
               if changed:
                   print(f"New commits since {baseline}")
               else:
@@ -77,10 +82,10 @@ jobs:
           create = True
           if existing.returncode == 0:
               tagged = existing.stdout.strip()
-              if tagged != head:
+              if not is_released_as(tagged):
                   raise SystemExit(f"Tag {version} already exists on {tagged}; refusing to move it")
               create = False
-              print(f"{version} already points at this commit")
+              print(f"{version} is already this source")
 
           rebuild = os.environ.get("REBUILD") == "true"
           build = changed or rebuild
@@ -181,24 +186,21 @@ jobs:
           from collections import Counter
           from pathlib import Path
           import os
-          import re
           import subprocess
 
           def git(*args):
               return subprocess.check_output(["git", *args], text=True).strip()
 
-          readme = Path("README.md").read_text()
-          found = re.search(r" Blusion (v\.[0-9]+a) </h1>", readme)
-          if not found:
-              raise SystemExit("README is missing the v.<count>a version")
-          version = found.group(1)
+          version = Path(".github/release-version").read_text().strip()
           if version != os.environ["VERSION"]:
-              raise SystemExit(f"README version {version} does not match the selected tag {os.environ['VERSION']}")
+              raise SystemExit(f"Source version {version} does not match the selected tag {os.environ['VERSION']}")
           previous = subprocess.run(["git", "describe", "--tags", "--match", "v.*", "--abbrev=0", "HEAD^"], capture_output=True, text=True)
           baseline = previous.stdout.strip() if previous.returncode == 0 else git("hash-object", "-t", "tree", "/dev/null")
           changes = git("diff", "--name-only", baseline, "HEAD").splitlines()
           groups = Counter()
           for path in changes:
+              if path == ".github/release-version":
+                  continue
               parts = path.split("/")
               if path.startswith("Packages/Features/Sources/") and len(parts) > 3:
                   group = "App interface" if parts[3] == "Views" else parts[3]
@@ -259,3 +261,36 @@ jobs:
           gh release delete-asset "$TAG" "$tmp" --repo "$GITHUB_REPOSITORY" --yes
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
             --jq '{tag: .tagName, ipa: [.assets[] | select(.name == "Blusion.ipa") | {name, size}]}'
+      - name: Name the release in the README
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          # main may have moved during the build: change only the README's number on its newest commit.
+          for _ in 1 2 3 4 5; do
+            git fetch --quiet origin main
+            git checkout --quiet --detach FETCH_HEAD
+            python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          readme = Path("README.md")
+          text, count = re.subn(r"( Blusion )v\.[0-9]+a( </h1>)", rf"\g<1>{os.environ['TAG']}\g<2>", readme.read_text())
+          if count != 1:
+              raise SystemExit("README is missing the v.<count>a version")
+          readme.write_text(text)
+          PY
+            if git diff --quiet -- README.md; then
+              echo "The README already names $TAG"
+              exit 0
+            fi
+            git -c user.name='Blusion sync' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "Name $TAG as the latest release" -- README.md
+            if git push origin HEAD:refs/heads/main; then exit 0; fi
+            sleep 5
+          done
+          echo "Could not update the README on main"
+          exit 1
