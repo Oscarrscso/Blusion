@@ -53,6 +53,8 @@ struct CollectionPage: UIViewRepresentable {
         view.alwaysBounceVertical = true
         view.contentInsetAdjustmentBehavior = .never
         view.insetsLayoutMarginsFromSafeArea = false
+        // The Mac keeps its top edge clear, as the SwiftUI pages do: the system's edge would draw a band and a line under the title bar.
+        view.topEdgeEffect.isHidden = true
         view.clipsToBounds = true
         view.delegate = coordinator
         let registration = UICollectionView.CellRegistration<InsetFreeCell, String> { [weak coordinator] cell, path, _ in

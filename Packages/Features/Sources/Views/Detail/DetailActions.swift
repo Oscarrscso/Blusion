@@ -334,9 +334,9 @@ struct DetailActions: View {
     }
 }
 
-/// The title page's Play row: Play takes the room the round actions leave, with one gap (`TitleHero.actionGap`) throughout; the round
-/// actions share a `GlassEffectContainer`, while Play keeps its own glass layer so context-menu previews lift the button and its outline
-/// together. Appearance's previews draw this same row.
+/// The title page's Play row: Play takes the room the round actions leave, with one gap (`TitleHero.actionGap`) throughout. Every
+/// button keeps its own glass layer, so its outline stays over the glass: a `GlassEffectContainer` draws the glass over the outlines, which
+/// wore the circles' sides away. Context-menu previews also lift a button and its outline together. Appearance's previews draw this same row.
 struct TitleActionRow<Play: View, Circles: View>: View {
     private let play: Play
     private let circles: Circles
@@ -352,10 +352,8 @@ struct TitleActionRow<Play: View, Circles: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity)
-            GlassEffectContainer(spacing: TitleHero.actionGap) {
-                HStack(alignment: .center, spacing: TitleHero.actionGap) {
-                    circles
-                }
+            HStack(alignment: .center, spacing: TitleHero.actionGap) {
+                circles
             }
             .fixedSize()
         }

@@ -334,7 +334,7 @@ private struct CircularGlassButton: ViewModifier {
 /// `onTitle` ("Added"); the symbol swaps with the system replace effect. With `isLoading` the symbol gives way to a small spinner
 /// in the same square, so the button keeps its size, and VoiceOver says it is loading.
 ///
-/// Several in a row belong in one `GlassEffectContainer` (or `CircleActionRow`) so the glass is composed once.
+/// Keep a row of them out of a `GlassEffectContainer`, which draws its glass over their outlines (see `TitleActionRow`).
 struct CircleActionButton: View {
     @Environment(\.layoutMetrics) private var metrics
     let title: String
@@ -432,16 +432,14 @@ private struct CircleActionSizing: ViewModifier {
     }
 }
 
-/// A row of `CircleActionButton`s the way a title page lays them out: one glass container, even gaps, leading aligned.
+/// A row of `CircleActionButton`s the way a title page lays them out: even gaps, leading aligned.
 struct CircleActionRow<Content: View>: View {
     var spacing: CGFloat = Theme.Spacing.xl
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        GlassEffectContainer(spacing: spacing) {
-            HStack(alignment: .top, spacing: spacing) {
-                content()
-            }
+        HStack(alignment: .top, spacing: spacing) {
+            content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
