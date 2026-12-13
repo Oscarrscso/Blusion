@@ -33,7 +33,7 @@ public struct PlaybackHandoffCenter: Sendable {
         guard let callback = ExternalPlayerCallback.parse(url) else { return false }
         // Taken in every case, so one callback is recorded at most once. A token Blusion does not know was never its hand-off.
         guard let handoff = await services.handoffs.take(id: callback.token) else { return true }
-        if handoff.isPlayback, case .finished(let stoppedAt) = callback.result, let position = stoppedAt, position >= 0 {
+        if handoff.isPlayback, !GhostMode.isOn, case .finished(let stoppedAt) = callback.result, let position = stoppedAt, position >= 0 {
             await record(position: position, for: handoff)
         }
         let receipt = PlaybackHandoffReceipt(handoff: handoff, result: callback.result)

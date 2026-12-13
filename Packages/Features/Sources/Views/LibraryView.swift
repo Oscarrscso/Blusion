@@ -55,7 +55,7 @@ struct LibraryView: View {
         // One side margin for everything on the page, in line with Back and the large title (see `LayoutMetrics.gridPage`).
         .environment(\.layoutMetrics, metrics.gridPage)
         .onChange(of: actions?.savedIdentities) { Task { await model.load() } }
-        .onChange(of: actions?.watchedIdentities) { Task { await model.load() } }
+        .onChange(of: actions?.progressDates) { Task { await model.load() } }
         .accessibilityIdentifier("library.list")
     }
 

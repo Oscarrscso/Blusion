@@ -156,7 +156,7 @@ struct WidgetCard: View {
     /// Watching shows its newest four titles, from the progress saved on this device (Trakt's paused titles are kept there too).
     private func loadItems() async {
         if case .continueWatching = widget.content {
-            items = ContinueWatchingEntry.cardItems(from: ContinueWatchingEntry.merge(local: await services.progress.all(), remote: []))
+            items = ContinueWatchingEntry.cardItems(from: ContinueWatchingEntry.merge(local: await services.continueWatchingProgress(), remote: []))
             return
         }
         // Blusion TV shows the first shows of its channels.

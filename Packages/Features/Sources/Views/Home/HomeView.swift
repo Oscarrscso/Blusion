@@ -95,7 +95,7 @@ struct HomeView: View {
                     do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 }
             }
-            .onChange(of: actions?.watchedIdentities) { Task { await model.refreshContinueWatching() } }
+            .onChange(of: actions?.progressDates) { Task { await model.refreshContinueWatching() } }
             .onChange(of: router.userStateRevision) { _, _ in Task { await model.refreshContinueWatching() } }
             // Command-R on Mac reloads everything Home shows (see `HomeViewModel.refresh()`).
             .onChange(of: router.homeRefreshRevision) { _, _ in Task { await model.refresh() } }

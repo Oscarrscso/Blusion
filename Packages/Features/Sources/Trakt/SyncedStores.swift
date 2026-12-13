@@ -44,10 +44,12 @@ struct SyncedLibraryStore: LibraryStore {
 struct SyncedProgressStore: ProgressStore {
     private let base: any ProgressStore
     private let sync: TraktSync
+    private let handoffs: (any HandoffStore)?
 
-    init(base: any ProgressStore, sync: TraktSync) {
+    init(base: any ProgressStore, sync: TraktSync, handoffs: (any HandoffStore)? = nil) {
         self.base = base
         self.sync = sync
+        self.handoffs = handoffs
     }
 
     func progress(for identity: String) async -> WatchProgress? { await base.progress(for: identity) }
@@ -67,12 +69,14 @@ struct SyncedProgressStore: ProgressStore {
 
     func remove(_ identities: [String]) async {
         guard !identities.isEmpty else { return }
+        await handoffs?.discardPlayback(for: Set(identities))
         // Recorded before the records go, for the same reason as a removed title (see `SyncedLibraryStore.remove`).
         await sync.progressRemoved(await base.progress(for: identities))
         await base.remove(identities)
     }
 
     func clear() async {
+        await handoffs?.discardPlayback(for: nil)
         await base.clear()
         await sync.historyCleared()
     }

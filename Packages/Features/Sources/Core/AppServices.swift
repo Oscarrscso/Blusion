@@ -103,12 +103,13 @@ public struct AppServices: Sendable {
         let plainProgress = progress ?? InMemoryProgressStore()
         let plainLibrary = library ?? InMemoryLibraryStore()
         self.widgets = widgets ?? InMemoryWidgetStore()
-        let traktAccount = traktAccount ?? TraktAccount(settings: settings, secrets: InMemorySecretStore())
+        let traktAccount = traktAccount ?? TraktAccount(settings: settings, secrets: InMemorySecretStore(), syncAllowed: { !GhostMode.isOn })
         let trakt = trakt ?? TraktClient(client: client, account: traktAccount, cache: TraktBrowseCache())
         // Sync gets the plain stores, so what it writes is never taken for a change the user made. The app gets the synced wrappers.
         let traktSync = TraktSync(account: traktAccount, library: plainLibrary, progress: plainProgress,
                                   store: traktSyncState ?? InMemoryTraktSyncStateStore(), schedulesItself: syncSchedulesItself)
-        self.progress = SyncedProgressStore(base: plainProgress, sync: traktSync)
+        let handoffs = handoffs ?? InMemoryHandoffStore()
+        self.progress = SyncedProgressStore(base: plainProgress, sync: traktSync, handoffs: handoffs)
         self.library = SyncedLibraryStore(base: plainLibrary, sync: traktSync)
         self.traktSync = traktSync
         self.widgetContent = widgetContent ?? WidgetContentService(registry: registry, client: client, settings: settings, trakt: trakt,
@@ -116,7 +117,7 @@ public struct AppServices: Sendable {
         self.posterRatings = posterRatings ?? PosterRatingsStore()
         self.heroMeta = heroMeta ?? HeroMetaStore(browse: self.browse, client: client)
         self.bestBlurays = bestBlurays ?? BestBluraysClient(client: client)
-        self.handoffs = handoffs ?? InMemoryHandoffStore()
+        self.handoffs = handoffs
         self.speedTester = speedTester ?? AddonSpeedTester(registry: registry)
         self.widgetShuffle = widgetShuffle ?? InMemoryWidgetShuffleStore()
         self.searchHistory = searchHistory ?? InMemorySearchHistoryStore()

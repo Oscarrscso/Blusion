@@ -7,11 +7,11 @@ import Foundation
 /// Watching, and Trakt is neither read nor told anything. It stays on, across launches, until it is switched off. Settings turns it on
 /// and off with a pull past the top, the same distance lock the player uses to lock 2× (`GhostModePullRules`); the stores and the Trakt
 /// sync read it here.
-enum GhostMode {
+public enum GhostMode {
     /// The key the choice is kept under, which Settings also watches to draw its indicator.
     static let defaultsKey = "ghostMode.isOn"
 
-    static var isOn: Bool {
+    public internal(set) static var isOn: Bool {
         get { UserDefaults.standard.bool(forKey: defaultsKey) }
         set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
     }

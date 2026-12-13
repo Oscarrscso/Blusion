@@ -601,8 +601,10 @@ public final class DownloadManager {
         transferSpeeds[id] = nil; rateSamples[id] = nil
         try await persist()
         try await secrets.remove(key(id) + ".resume")
-        let finished = items[current].request
-        await notifications?.noteFinishedDownload(id: id, title: DownloadFinishCopy.title(of: finished))
+        // Other downloads can move or disappear while the store and keychain are saving.
+        guard let finished = items.first(where: { $0.id == id && $0.pendingDeletion != true }) else { return }
+        await notifications?.noteFinishedDownload(id: id, title: DownloadFinishCopy.title(of: finished.request))
+        guard index(id) != nil, !isDeleting(id) else { return }
         // Subtitle work cannot hold up the queue or progress from the other media transfers.
         subtitleTasks[id] = Task { [weak self] in
             guard let self else { return }

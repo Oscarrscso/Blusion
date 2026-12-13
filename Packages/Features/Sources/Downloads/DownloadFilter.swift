@@ -134,7 +134,7 @@ enum DownloadFiltering {
             case .title:
                 break
             }
-            let byTitle = lhs.request.title.localizedStandardCompare(rhs.request.title)
+            let byTitle = sortTitle(lhs.request).localizedStandardCompare(sortTitle(rhs.request))
             if byTitle != .orderedSame { return byTitle == .orderedAscending }
             let (leftSeason, rightSeason) = (lhs.request.season ?? 0, rhs.request.season ?? 0)
             if leftSeason != rightSeason { return leftSeason < rightSeason }
@@ -143,5 +143,10 @@ enum DownloadFiltering {
             if lhs.createdAt != rhs.createdAt { return lhs.createdAt > rhs.createdAt }
             return lhs.id.uuidString < rhs.id.uuidString
         }
+    }
+
+    private static func sortTitle(_ request: StreamRequest) -> String {
+        guard request.type == "series" else { return request.title }
+        return request.seriesName ?? WatchedCards.showName(in: request.title)
     }
 }

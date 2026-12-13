@@ -67,7 +67,7 @@ extension DetailViewModel {
             await services.progress.save(WatchProgress(id: request.identity, type: request.type, contentID: request.id, title: request.title,
                                                        poster: request.poster, position: 0, duration: 0, isWatched: true, updatedAt: Date(),
                                                        season: request.season, episode: request.episode))
-            await services.queueNextContinueEpisode(after: request)
+            await services.queueNextContinueEpisode(after: request, in: detail)
         } else {
             await services.progress.remove(request.identity)
         }
@@ -90,9 +90,10 @@ extension DetailViewModel {
     /// Mark every aired episode through the selected one, inclusive, in season/episode order.
     /// Specials have their own order and never mark the regular seasons (or vice versa).
     func markEpisodesWatched(through selected: Video) async {
-        let remaining = episodesThrough(selected).filter { $0.hasAired() && !isWatched($0) }
-        guard !remaining.isEmpty else { return }
-        await setWatched(true, episodes: remaining)
+        let aired = episodesThrough(selected).filter { $0.hasAired() }
+        guard let last = aired.last, !GhostMode.isOn else { return }
+        // Fill gaps without rewriting old watch dates. Continue from the selection even when it was already watched.
+        await setWatched(true, episodes: aired.filter { !isWatched($0) }, continueAfter: last)
     }
 
     /// True when the aired episodes through the selected one, inclusive, are all marked. The episode's menu fills its mark-through action then.
@@ -120,7 +121,7 @@ extension DetailViewModel {
         seasons.flatMap { detail.episodes(inSeason: $0) }.filter { $0.hasAired(by: now) }
     }
 
-    private func setWatched(_ watched: Bool, episodes: [Video]) async {
+    private func setWatched(_ watched: Bool, episodes: [Video], continueAfter: Video? = nil) async {
         if watched {
             let type = detail.type.isEmpty ? "series" : detail.type
             let records = episodes.map { video in
@@ -129,8 +130,8 @@ extension DetailViewModel {
                               season: video.season, episode: video.episode)
             }
             await services.progress.save(records)
-            if let last = episodes.last {
-                await services.queueNextContinueEpisode(after: request(for: last))
+            if let last = continueAfter ?? episodes.last {
+                await services.queueNextContinueEpisode(after: request(for: last), in: detail)
             }
         } else {
             await services.progress.remove(episodes.map { episodeIdentity($0) })

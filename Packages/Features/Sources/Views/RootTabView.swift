@@ -288,7 +288,7 @@ public struct RootTabView: View {
         .onChange(of: appearance) { _, look in
             services.posterRatings.apply(look)
         }
-        .onChange(of: titleActions.watchedIdentities) { _, _ in
+        .onChange(of: titleActions.progressDates) { _, _ in
             Task { await resume.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackHandoffDidFinish)) { notification in
@@ -381,7 +381,7 @@ public struct RootTabView: View {
         for request in await AppShortcutInbox.shared.drain() {
             switch request {
             case .resumeLatest:
-                if let candidate = ResumeSelection.latest(in: await services.progress.all()) {
+                if let candidate = ResumeSelection.latest(in: await services.continueWatchingProgress()) {
                     router.showResume(candidate)
                 }
             case .search(let query):
@@ -415,14 +415,14 @@ public struct RootTabView: View {
 
     private func refreshUserState() async {
         let progress = await services.progress.all()
-        resume.update(from: progress)
+        resume.update(from: await services.traktSync.visibleProgress(progress))
         await titleActions.refresh(progress: progress)
         services.posterRatings.apply(AppearancePreferences.saved())
         // Trakt may hold newer saved titles and watched marks, from the other device or from the web. Whatever it changed here is read
         // again, and Home is told.
         if let summary = try? await services.traktSync.sync(), summary.changedLocalData {
             let progress = await services.progress.all()
-            resume.update(from: progress)
+            resume.update(from: await services.traktSync.visibleProgress(progress))
             await titleActions.refresh(progress: progress)
             router.userStateRevision += 1
         }

@@ -9,6 +9,8 @@ import StremioKit
 final class TitleActions {
     /// `type/id` of every saved title.
     private(set) var savedIdentities: Set<String> = []
+    /// Home, Library and the resume bar need to refresh even when only an episode changed.
+    private(set) var progressDates: [String: Date] = [:]
     /// `type/id` of every watched movie. A series is not in here: it is watched by its episodes (`seriesWithWatchedEpisodes`).
     private(set) var watchedIdentities: Set<String> = []
     /// `type/id` of every series with at least one episode marked watched.
@@ -27,6 +29,7 @@ final class TitleActions {
         savedIdentities = Set(await services.library.all().map(\.id))
         let records: [WatchProgress]
         if let progress { records = progress } else { records = await services.progress.all() }
+        progressDates = Dictionary(records.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: max)
         let watched = records.filter(\.isWatched)
         watchedIdentities = Set(watched.filter { $0.type == "movie" }.map(\.id))
         seriesWithWatchedEpisodes = Set(watched.compactMap(Self.showID(of:)).map { LibraryItem.identity(type: "series", contentID: $0) })

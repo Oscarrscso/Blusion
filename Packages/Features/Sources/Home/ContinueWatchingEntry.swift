@@ -79,7 +79,12 @@ extension AppServices {
                                   poster: request.poster)
         let result = await browse.detail(for: preview)
         guard !result.isFallback, !Task.isCancelled else { return }
-        let detail = result.detail
+        await queueNextContinueEpisode(after: request, in: result.detail)
+    }
+
+    /// The title page already has the episodes. Marking them must work even when the addon is no longer reachable.
+    func queueNextContinueEpisode(after request: StreamRequest, in detail: MetaDetail) async {
+        guard request.type == "series", request.season != nil, request.episode != nil, !GhostMode.isOn else { return }
         guard let current = detail.videos.first(where: { $0.id == request.id })
                 ?? detail.videos.first(where: { $0.season == request.season && $0.episode == request.episode }) else { return }
         var next = detail.nextVideo(after: current)
@@ -108,8 +113,13 @@ extension AppServices {
 
     /// Takes one title off Continue Watching everywhere it is kept. Trakt's paused record is removed by sync, now or when Trakt can next
     /// be reached, and stays hidden here until then.
-    func removeContinueWatching(identity: String) async {
-        await traktSync.playbackRemoved(identity)
-        await progress.remove(identity)
+    func removeContinueWatching(_ request: StreamRequest) async {
+        let show = request.type == "series" ? ContentID.seriesID(of: request.id, season: request.season, episode: request.episode) : nil
+        await traktSync.playbackRemoved(request.identity, seriesID: show)
+        await progress.remove(request.identity)
+    }
+
+    func continueWatchingProgress() async -> [WatchProgress] {
+        await traktSync.visibleProgress(progress.all())
     }
 }

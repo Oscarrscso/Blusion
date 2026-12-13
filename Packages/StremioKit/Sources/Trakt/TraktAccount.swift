@@ -135,6 +135,7 @@ public actor TraktAccount {
     private let transport: any HTTPTransport
     private let baseURL: URL
     private let now: @Sendable () -> Date
+    private let syncAllowed: @Sendable () -> Bool
     private var credentialsRevision = 0
     /// The refresh in flight, by the refresh token it spends. Trakt's refresh token works once, so overlapping requests share one
     /// refresh, and a cancelled request can't drop the new token after Trakt has issued it.
@@ -142,11 +143,13 @@ public actor TraktAccount {
     private var pendingPKCE: (clientID: String, redirectURI: String, verifier: String, state: String, revision: Int)?
 
     public init(settings: any SettingsStore, secrets: any SecretStore, transport: (any HTTPTransport)? = nil,
-                baseURL: URL = TraktClient.defaultBaseURL, now: @escaping @Sendable () -> Date = { Date() }) {
+                baseURL: URL = TraktClient.defaultBaseURL, syncAllowed: @escaping @Sendable () -> Bool = { true },
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.settings = settings
         self.secrets = secrets
         self.transport = transport ?? URLSessionTransport()
         self.baseURL = baseURL
+        self.syncAllowed = syncAllowed
         self.now = now
     }
 
@@ -462,6 +465,7 @@ public actor TraktAccount {
     }
 
     private func authorizedRequest(path: String, body: [String: Any]? = nil, method: String? = nil, accepting: Set<Int> = []) async throws -> HTTPResult {
+        guard syncAllowed() else { throw TraktAccountError.network(.cancelled) }
         let revision = credentialsRevision
         let (clientID, clientSecret) = try await credentials()
         guard var token = try await loadToken() else { throw TraktAccountError.needsSignIn }
@@ -500,10 +504,13 @@ public actor TraktAccount {
         request.setValue("Blusion/1.0", forHTTPHeaderField: "User-Agent")
         if let accessToken { request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization") }
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        let isSync = accessToken != nil || body?["grant_type"] as? String == "refresh_token"
         do {
-            return try await withDeadline(seconds: 20) { [request, transport] in
+            return try await withDeadline(seconds: 20) { [request, transport, syncAllowed] in
+                // A paginated sync or token refresh can outlive the permission to send another authenticated request.
+                if isSync, !syncAllowed() { throw CancellationError() }
                 // Full watch history comes unpaged in one body, which outgrows the default 5 MiB for a long history.
-                try await transport.send(request, limits: FetchLimits(maxBytes: 32 * 1024 * 1024, maxRedirects: 0))
+                return try await transport.send(request, limits: FetchLimits(maxBytes: 32 * 1024 * 1024, maxRedirects: 0))
             }
         } catch {
             throw TraktAccountError.network(AddonError.from(error))

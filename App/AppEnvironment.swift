@@ -153,7 +153,7 @@ final class AppEnvironment {
         if !uiTesting, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             snapshots = FileWidgetSnapshotStore(directory: caches.appendingPathComponent("WidgetSnapshots", isDirectory: true))
         }
-        let traktAccount = TraktAccount(settings: settings, secrets: secrets)
+        let traktAccount = TraktAccount(settings: settings, secrets: secrets, syncAllowed: { !GhostMode.isOn })
         let trakt = TraktClient(client: client, account: traktAccount, cache: TraktBrowseCache())
         // Trakt's sync state (queued changes, and what Trakt last held) is kept across launches. UI tests keep it in memory.
         var traktSyncState: (any TraktSyncStateStore)?

@@ -32,6 +32,8 @@ public protocol HandoffStore: Sendable {
     func save(_ handoff: PlaybackHandoff) async
     /// Returns and removes the hand-off with this token.
     func take(id: String) async -> PlaybackHandoff?
+    /// Cancel pending plays for removed progress, or all plays when clearing history. Keep save and download receipts.
+    func discardPlayback(for identities: Set<String>?) async
     func clear() async
 }
 
@@ -58,8 +60,13 @@ public actor InMemoryHandoffStore: HandoffStore {
     }
 
     public func take(id: String) async -> PlaybackHandoff? {
+        handoffs = HandoffRetention.kept(handoffs)
         guard let index = handoffs.firstIndex(where: { $0.id == id }) else { return nil }
         return handoffs.remove(at: index)
+    }
+
+    public func discardPlayback(for identities: Set<String>?) async {
+        handoffs.removeAll { $0.isPlayback && (identities?.contains($0.request.identity) ?? true) }
     }
 
     public func clear() async {
@@ -67,7 +74,7 @@ public actor InMemoryHandoffStore: HandoffStore {
     }
 }
 
-/// JSON in UserDefaults under "playback.handoffs.v1". Keeps only the 20 newest; hand-offs older than 7 days are dropped on save.
+/// JSON in UserDefaults under "playback.handoffs.v1". Expiry also applies to the first callback after a relaunch.
 public final class DefaultsHandoffStore: HandoffStore, @unchecked Sendable {
     public static let key = "playback.handoffs.v1"
 
@@ -89,11 +96,18 @@ public final class DefaultsHandoffStore: HandoffStore, @unchecked Sendable {
 
     public func take(id: String) async -> PlaybackHandoff? {
         lock.withLock { () -> PlaybackHandoff? in
-            var all = load()
+            var all = HandoffRetention.kept(load())
+            defer { store(all) }
             guard let index = all.firstIndex(where: { $0.id == id }) else { return nil }
-            let found = all.remove(at: index)
+            return all.remove(at: index)
+        }
+    }
+
+    public func discardPlayback(for identities: Set<String>?) async {
+        lock.withLock {
+            var all = load()
+            all.removeAll { $0.isPlayback && (identities?.contains($0.request.identity) ?? true) }
             store(all)
-            return found
         }
     }
 

@@ -367,7 +367,8 @@ struct DetailEpisodes: View {
         controls.preferredElementSize = .large
         let watchedThroughSymbol = model.isWatchedThrough(video) ? "checkmark.circle.fill" : "checkmark.circle"
         let watchedThroughAction = UIAction(title: "All previous episodes watched",
-                                            image: UIImage(systemName: watchedThroughSymbol)) { _ in
+                                            image: UIImage(systemName: watchedThroughSymbol),
+                                            attributes: GhostMode.isOn ? .disabled : []) { _ in
             Task { @MainActor in
                 await model.markEpisodesWatched(through: video)
                 await titleActions.refresh()

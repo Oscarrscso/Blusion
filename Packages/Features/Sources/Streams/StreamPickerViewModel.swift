@@ -495,7 +495,9 @@ final class StreamPickerViewModel {
                                            successCallback: ExternalPlayerCallback.successURL(token: token),
                                            errorCallback: ExternalPlayerCallback.errorURL(token: token))
         guard let url = player.playURL(for: link) else { return nil }
-        await services.handoffs.save(PlaybackHandoff(id: token, request: request, player: player))
+        if persistsSession, !isPrivateSession() {
+            await services.handoffs.save(PlaybackHandoff(id: token, request: request, player: player))
+        }
         guard !Task.isCancelled else { await discardHandoff(for: url); return nil }
         return .openInPlayer(player, url)
     }

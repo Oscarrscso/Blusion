@@ -86,10 +86,11 @@ final class HomeViewModel {
                 saved = repaired
             }
         }
-        let local = await services.progress.all()
-        let inProgress = LibraryViewModel.continueWatching(from: local)
+        let local = await services.continueWatchingProgress()
+        let visible = await services.traktSync.visiblePlayback(traktPlayback)
         guard current == generation, !Task.isCancelled else { return }
-        continueWatching = inProgress
+        traktPlayback = visible
+        continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
         isCustomised = saved != nil
         guard !addons.isEmpty else {
@@ -287,7 +288,8 @@ final class HomeViewModel {
     }
 
     func refreshContinueWatching(force: Bool = false) async {
-        let local = await services.progress.all()
+        let local = await services.continueWatchingProgress()
+        traktPlayback = await services.traktSync.visiblePlayback(traktPlayback)
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
         // Ghost mode reads nothing from Trakt.
@@ -310,24 +312,25 @@ final class HomeViewModel {
         do {
             let playback = try await services.traktAccount.playback()
             try Task.checkCancellation()
+            guard !GhostMode.isOn else { continueState = previousState; lastPlaybackRefresh = .distantPast; return }
             guard await services.traktAccount.isSignedIn() else {
                 traktPlayback = []
                 continueState = .disconnected
-                continueEntries = ContinueWatchingEntry.merge(local: await services.progress.all(), remote: [])
+                continueEntries = ContinueWatchingEntry.merge(local: await services.continueWatchingProgress(), remote: [])
                 return
             }
             traktPlayback = await services.traktSync.visiblePlayback(playback)
             await services.traktSync.storeRemotePlayback(traktPlayback)
             continueState = .ready
         } catch {
-            if Task.isCancelled {
+            if Task.isCancelled || GhostMode.isOn {
                 continueState = previousState
                 lastPlaybackRefresh = .distantPast
                 return
             }
             continueState = .failed((error as? TraktAccountError)?.message ?? "Couldn’t load Trakt playback. Try again.")
         }
-        let updated = await services.progress.all()
+        let updated = await services.continueWatchingProgress()
         continueWatching = LibraryViewModel.continueWatching(from: updated)
         continueEntries = ContinueWatchingEntry.merge(local: updated, remote: traktPlayback)
     }
@@ -335,9 +338,9 @@ final class HomeViewModel {
     /// Takes a title off Continue Watching. The removal is queued for Trakt, which sync sends now or when Trakt can next be reached; Trakt's
     /// paused record stays hidden until it is gone.
     func removeFromContinueWatching(_ entry: ContinueWatchingEntry) async {
-        await services.removeContinueWatching(identity: entry.id)
-        traktPlayback.removeAll { $0.id == entry.id }
-        let local = await services.progress.all()
+        await services.removeContinueWatching(entry.request)
+        traktPlayback = await services.traktSync.visiblePlayback(traktPlayback)
+        let local = await services.continueWatchingProgress()
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
     }
@@ -357,7 +360,7 @@ final class HomeViewModel {
         await services.traktSync.playbackRemoved(entry.id)
         traktPlayback.removeAll { $0.id == entry.id }
         await services.queueNextContinueEpisode(after: request)
-        let local = await services.progress.all()
+        let local = await services.continueWatchingProgress()
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
     }

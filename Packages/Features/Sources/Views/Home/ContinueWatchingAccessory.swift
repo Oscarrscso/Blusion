@@ -18,7 +18,7 @@ final class ContinueWatchingModel {
 
     /// Reads the saved progress again. The root tab view calls this on launch and whenever the tab changes.
     func refresh() async {
-        update(from: await services.progress.all())
+        update(from: await services.continueWatchingProgress())
     }
 
     func update(from records: [WatchProgress]) {
@@ -39,7 +39,7 @@ final class ContinueWatchingModel {
 
     /// Takes the title off Continue Watching. The removal is queued for Trakt, which sync sends, so this never waits on the network.
     func remove(_ item: WatchProgress) async {
-        await services.removeContinueWatching(identity: item.id)
+        await services.removeContinueWatching(LibraryViewModel.request(for: item))
         await refresh()
     }
 }
