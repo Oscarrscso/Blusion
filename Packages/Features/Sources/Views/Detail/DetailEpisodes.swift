@@ -376,9 +376,9 @@ struct DetailEpisodes: View {
                     playWithInfuse(request)
                 }
             }
-            // Every way to play sits in one group. A series has no Best Blurays disc, so Highest Quality carries no mark.
-            let qualities = PlayQualityMenu.menu(disc: nil) { playAtQuality(request, $0) }
-            sections.append(UIMenu(options: .displayInline, children: qualities.children + [selector, infuse]))
+            // The qualities, then the other ways to play. A series has no Best Blurays disc, so Highest Quality carries no mark.
+            sections.append(PlayQualityMenu.menu(disc: nil) { playAtQuality(request, $0) })
+            sections.append(UIMenu(options: .displayInline, children: [selector, infuse]))
         }
         // With nothing earlier to mark, this would only repeat Watched.
         if model.hasEarlierEpisodes(than: video) {

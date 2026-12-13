@@ -65,15 +65,19 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
             // The logo keeps the box it was given while loading, so the column under it does not move up when it arrives.
             titleArt(alignment: .leading)
                 .frame(minHeight: TitleHero.landscapeLogoMaxHeight, alignment: .bottomLeading)
-            controls
-            if showsDetails {
-                landscapeOverview
-                RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
-                                 openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
-                    model.toggleReviews(site, url: url, isSearch: isSearch)
+            // One shade behind the whole block, at the column's own spacing.
+            VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
+                controls
+                if showsDetails {
+                    landscapeOverview
+                    RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
+                                     openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
+                        model.toggleReviews(site, url: url, isSearch: isSearch)
+                    }
+                    .padding(.top, Theme.Spacing.xs)
                 }
-                .padding(.top, Theme.Spacing.xs)
             }
+            .heroTextShade()
         }
         .frame(width: TitleHero.landscapeTextWidth(pageWidth: size.width), alignment: .leading)
         .padding(.leading, contentMargin)

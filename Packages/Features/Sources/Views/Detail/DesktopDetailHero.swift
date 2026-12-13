@@ -99,21 +99,25 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
     private var textColumn: some View {
         VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
             titleArt
-            metaLine
-            if showsDetails {
-                synopsis
-                    .accessibilityIdentifier("detail.overview")
-            }
-            controls
-            if showsDetails {
-                // The buttons stay over the picture. The reviews a tap opens sit under the hero, in the details, so the hero's clipping
-                // cannot cut them off.
-                RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
-                                 openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
-                    model.toggleReviews(site, url: url, isSearch: isSearch)
+            // One shade behind the whole block, at the column's own spacing.
+            VStack(alignment: .leading, spacing: TitleHero.logoTextGap) {
+                metaLine
+                if showsDetails {
+                    synopsis
+                        .accessibilityIdentifier("detail.overview")
                 }
-                .padding(.top, Theme.Spacing.s)
+                controls
+                if showsDetails {
+                    // The buttons stay over the picture. The reviews a tap opens sit under the hero, in the details, so the hero's clipping
+                    // cannot cut them off.
+                    RatingButtonsRow(item: model.detail.preview, startsLoading: model.hasSettledHero,
+                                     openSite: model.openedReviews?.site, isLoading: model.reviewsLoading) { site, url, isSearch in
+                        model.toggleReviews(site, url: url, isSearch: isSearch)
+                    }
+                    .padding(.top, Theme.Spacing.s)
+                }
             }
+            .heroTextShade()
         }
         .frame(maxWidth: Self.textWidth, alignment: .leading)
         .padding(.leading, contentMargin)

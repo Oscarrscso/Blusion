@@ -702,4 +702,36 @@ struct HeroLogo: View {
             }
     }
 }
+
+/// A soft dark blur behind a block of text and controls set over a hero's picture. It fades out well past the block, so no edge shows.
+private struct HeroTextShade: ViewModifier {
+    /// How far the shade runs past the block, and where its solid part stops.
+    private static let reach: CGFloat = 96
+    private static let fade: CGFloat = 64
+
+    func body(content: Content) -> some View {
+        content.background {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay { Color.black.opacity(0.45) }
+                .mask {
+                    RoundedRectangle(cornerRadius: Self.fade, style: .continuous)
+                        .padding(Self.fade)
+                        .blur(radius: Self.fade / 2)
+                }
+                .padding(-Self.reach)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        // The shade reaches up behind the title's logo, never over it.
+        .zIndex(-1)
+    }
+}
+
+extension View {
+    /// The shade behind a title page's metadata, Play row, synopsis and ratings where they sit over the picture: on Mac, and in landscape.
+    func heroTextShade() -> some View {
+        modifier(HeroTextShade())
+    }
+}
 #endif
