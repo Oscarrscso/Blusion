@@ -361,10 +361,12 @@ struct HomeView: View {
                 .pointerFeedback()
         }
         .buttonStyle(.plain)
-        .padding(.trailing, (screenWidth * 0.025).rounded())
+        // In phone landscape it sits in its corner as Back, Home and Search do in theirs.
+        .padding(.trailing, isPhoneInLandscape ? LandscapeTabBarState.cornerInset : (screenWidth * 0.025).rounded())
         // With the spotlight first, place the button from the physical top edge to match its percentage inset from the trailing edge.
         // Otherwise the navigation bar is already above the content.
-        .padding(.top, heroIsFirst ? max(topInset, (screenHeight * 0.025).rounded()) : Theme.Spacing.s)
+        .padding(.top, !heroIsFirst ? Theme.Spacing.s
+            : isPhoneInLandscape ? LandscapeTabBarState.cornerInset : max(topInset, (screenHeight * 0.025).rounded()))
         .accessibilityLabel("Widgets")
         .help("Widgets")
         .accessibilityIdentifier("home.customize")

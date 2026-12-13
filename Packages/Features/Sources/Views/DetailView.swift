@@ -93,7 +93,6 @@ struct DetailView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.openURL) private var openURL
     @Environment(\.windowSafeArea) private var windowSafeArea
-    @Environment(\.landscapeControlInset) private var landscapeControlInset
     @Environment(LandscapeTabBarState.self) private var landscapeTabs: LandscapeTabBarState?
     /// True while a trailer that started on a phone turned sideways is shown full screen. The cover belongs to the page, so it lives as
     /// long as the page does, and the trailer's panel is not what presents it.
@@ -111,7 +110,7 @@ struct DetailView: View {
     /// The streams replace the details, or the details come back, in this swap.
     private static let swapAnimation = Animation.easeInOut(duration: 0.22)
 
-    /// In portrait the artwork runs under the bar. In phone landscape, content clears the navigation buttons by the Play row's gap.
+    /// In portrait the artwork runs under the bar. In phone landscape, content clears the corner buttons, as on every page there.
     /// On Mac the back button floats above the picture's top leading
     /// corner, clear of the text, so the text sits a fixed distance from the sidebar and the rows below line up with it.
     private var contentMargin: CGFloat {
@@ -119,9 +118,7 @@ struct DetailView: View {
         #if targetEnvironment(macCatalyst)
         return Self.desktopMargin
         #else
-        if isPhoneInLandscape {
-            return landscapeControlInset + LandscapeTabBarState.buttonDiameter + TitleHero.actionGap
-        }
+        if isPhoneInLandscape { return LandscapeTabBarState.bodyInset }
         // Just clear of the notch and rounded corners: the side inset plus a small gap, never less than a slim margin.
         return max(max(sideInset, windowSideInset) + Theme.Spacing.xs, Theme.Spacing.m)
         #endif

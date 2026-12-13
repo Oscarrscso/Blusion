@@ -29,6 +29,7 @@ struct SettingsView: View {
     let fallbackEngineLinked: Bool
     let aetherEngineLinked: Bool
     @Environment(\.isPhoneLandscape) private var isPhoneLandscape
+    @Environment(\.minimumPageMargin) private var minimumPageMargin
     @Environment(LandscapeTabBarState.self) private var landscapeTabs: LandscapeTabBarState?
     @Environment(AppRouter.self) private var router
     /// Ghost mode, kept between launches (see `GhostMode`). Pulling the page down past the lock distance switches it, as the player's
@@ -107,6 +108,8 @@ struct SettingsView: View {
                                 .environment(\.isPhoneLandscape, true)
                         }
                     }
+                    // Only the two outer sides clear the corner buttons. The list adds `Theme.Spacing.m` of its own.
+                    .safeAreaPadding(.leading, max(0, minimumPageMargin - Theme.Spacing.m))
                     .frame(width: sidebarWidth)
                     .background { liveAppearance.pageBackground.ignoresSafeArea() }
                     .clipped()
@@ -132,10 +135,13 @@ struct SettingsView: View {
                                     .environment(\.isPhoneLandscape, false)
                             }
                         }
+                        // Inside the stack, which drops side insets set on it.
+                        .safeAreaPadding(.trailing, minimumPageMargin)
                         .containerBackground(liveAppearance.pageBackground, for: .navigation)
                         .toolbar(.hidden, for: .tabBar)
                         .navigationDestination(for: SettingsDestination.self) {
                             page($0)
+                                .safeAreaPadding(.trailing, minimumPageMargin)
                                 .environment(\.isPhoneLandscape, false)
                                 .containerBackground(liveAppearance.pageBackground, for: .navigation)
                                 .toolbar(.hidden, for: .tabBar)
@@ -146,6 +152,7 @@ struct SettingsView: View {
                     .environment(\.isPhoneLandscape, false)
                     .background { liveAppearance.pageBackground.ignoresSafeArea() }
                 }
+                .environment(\.minimumPageMargin, 0)
             }
             .ignoresSafeArea(.container, edges: .bottom)
             .background { liveAppearance.pageBackground.ignoresSafeArea() }
@@ -713,10 +720,6 @@ private struct SettingsPageBackground: ViewModifier {
         content.screenBackground(reservesNavigationSpace: SettingsColumnTitleLayout.reservesNavigationSpace(
             showsColumnTitle: showsColumnTitle, showsBack: showsColumnTitle ? columnDepth > 0 : isPresented))
     }
-}
-
-extension EnvironmentValues {
-    @Entry var landscapeControlInset: CGFloat = 0
 }
 
 private struct SettingsLandscapeNavigation: ViewModifier {

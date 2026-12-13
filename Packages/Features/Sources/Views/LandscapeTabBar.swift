@@ -85,12 +85,13 @@ final class LandscapeTabBarState {
         }
     }
 
-    /// How far the landscape buttons (Back, Home and its panel, Search) sit from the screen's two edges at their corner: a 44-point
-    /// round button whose edge keeps an even 6-point gap from the curve of an iPhone's roughly 55-point screen corner. They sit out in the
-    /// corners, past the safe area at the sides, rather than over the page.
-    static let cornerInset: CGFloat = 14
-    static func edgeInset(for width: CGFloat) -> CGFloat { cornerInset + (width * 0.015).rounded() }
+    /// How far the landscape buttons (Back, Home and its panel, Search, Widgets) sit from both of the screen's edges at their corner. The
+    /// same on each edge, so a 44-point round button follows the curve of an iPhone's roughly 55-point screen corner: 24 points clear at
+    /// the sides and about 20 across the corner. They sit out in the corners, past the safe area at the sides, rather than over the page.
+    static let cornerInset: CGFloat = 24
     static let buttonDiameter: CGFloat = 44
+    /// Where a page's content starts and ends in phone landscape, from the screen's side edges: past the corner buttons, with a clear gap.
+    static let bodyInset: CGFloat = cornerInset + buttonDiameter + Theme.Spacing.l
     /// The landscape Back button's corner gap and 44-point height. A page whose navigation bar is hidden in phone landscape starts its
     /// content below this, so the button sits clear of the artwork at rest.
     static let backClearance: CGFloat = cornerInset + buttonDiameter

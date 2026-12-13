@@ -4,8 +4,6 @@ import SwiftUI
 import StremioKit
 
 public struct RootTabView: View {
-    @Environment(\.layoutMetrics) private var metrics
-    @Environment(\.displayScale) private var displayScale
     private let services: AppServices
     private let initialQuery: String?
     private let initialRoute: LaunchRoute
@@ -22,7 +20,6 @@ public struct RootTabView: View {
     @State private var failedHandoff: PlaybackHandoffReceipt?
     @State private var isLandscape = false
     @State private var windowSafeArea = EdgeInsets()
-    @State private var windowWidth: CGFloat = 0
     #if targetEnvironment(macCatalyst)
     @State private var macNavigation = MacNavigationScrollState()
     #endif
@@ -38,14 +35,12 @@ public struct RootTabView: View {
         return false
         #endif
     }
-    /// Keep the round controls inside the screen's corners, with two pixels clear of the poster/content edge.
-    private var landscapeEdgeInset: CGFloat {
-        // Root's controls sit outside appliesAppearance(), so use the saved look as the tab bar does.
-        let page = (metrics.isRegular ? LayoutMetrics.regular : .compact).customised(by: appearance)
-        let contentEdge = max(windowSafeArea.leading, windowSafeArea.trailing) + page.gridPageMargin
-        return max(LandscapeTabBarState.cornerInset,
-                   min(LandscapeTabBarState.edgeInset(for: windowWidth),
-                       contentEdge - LandscapeTabBarState.buttonDiameter - 2 / displayScale))
+    /// The page margin that, past the notch's inset, keeps content clear of the corner buttons in phone landscape. A phone without a notch
+    /// has no room beside the page for them, so its pages keep their own margin.
+    private var landscapePageMargin: CGFloat {
+        let sideInset = max(windowSafeArea.leading, windowSafeArea.trailing)
+        guard isPhoneInLandscape, sideInset > 0 else { return 0 }
+        return max(0, LandscapeTabBarState.bodyInset - sideInset)
     }
     /// Only category pages put a heading above the landscape controls. Root tabs and other pushed pages need no repeated context label.
     private var landscapeTitle: String { landscapeTabs.pageTitle ?? "" }
@@ -236,7 +231,7 @@ public struct RootTabView: View {
                     .accessibilityHidden(landscapeTabs.collapsed)
                     .animation(LandscapeTabControls.fade(collapsed: landscapeTabs.collapsed), value: landscapeTabs.collapsed)
                 }
-                .padding(.horizontal, landscapeEdgeInset)
+                .padding(.horizontal, LandscapeTabBarState.cornerInset)
                 // Measured from the screen's bottom edge, not the home indicator's safe area, so Home and Search sit in the corners.
                 .padding(.bottom, LandscapeTabBarState.cornerInset)
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -249,7 +244,7 @@ public struct RootTabView: View {
                 RoundBackButton()
                     .accessibilityIdentifier("landscape.back")
                     .padding(.top, LandscapeTabBarState.cornerInset)
-                    .padding(.leading, landscapeEdgeInset)
+                    .padding(.leading, LandscapeTabBarState.cornerInset)
                     .ignoresSafeArea(.container, edges: .top)
                     .transition(.opacity)
             }
@@ -354,7 +349,7 @@ public struct RootTabView: View {
         .environment(titleActions)
         .environment(\.isLandscape, isLandscape)
         .environment(\.isPhoneLandscape, isPhoneLandscape)
-        .environment(\.landscapeControlInset, landscapeEdgeInset)
+        .environment(\.minimumPageMargin, landscapePageMargin)
         .environment(\.usesEditorialTabBar, usesEditorialTabBar)
         .environment(\.windowSafeArea, windowSafeArea)
     }
@@ -363,8 +358,6 @@ public struct RootTabView: View {
     public var body: some View {
         placed
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isLandscape = $0 }
-        // The full screen width (this sits inside the edge-to-edge line below), for the landscape buttons' side gap.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .focusedSceneValue(router)
         .preferredColorScheme(.dark)
         // Screens run edge to edge, including the sides of a landscape iPhone. Only the navigation bar and tab bar keep their safe area.

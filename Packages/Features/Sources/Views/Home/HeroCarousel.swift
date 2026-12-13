@@ -498,7 +498,9 @@ private struct HeroPage: View {
         .overlay(alignment: .bottomTrailing) {
             if isLandscape {
                 PosterRatingsOverlay(item: item, isLandscape: true, showsMark: false)
-                    .padding(.horizontal, metrics.pageMargin)
+                    // Beside Search on a phone, so the scores stay clear of the synopsis.
+                    .padding(.horizontal, isPhoneLandscape && UIDevice.current.userInterfaceIdiom == .phone
+                        ? LandscapeTabBarState.cornerInset + LandscapeTabBarState.buttonDiameter + Theme.Spacing.s : metrics.pageMargin)
                     .padding(.bottom, Theme.Spacing.m)
                     .allowsHitTesting(false)
             }

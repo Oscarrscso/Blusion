@@ -248,6 +248,8 @@ extension EnvironmentValues {
     /// The safe-area insets of the window this view is in, as its root measured them. A screen that runs under the bars or the notch reads
     /// these when its own geometry cannot report them.
     @Entry var windowSafeArea = EdgeInsets()
+    /// The least side margin a page keeps, whatever Appearance asks: in phone landscape, what keeps content clear of the corner buttons.
+    @Entry var minimumPageMargin: CGFloat = 0
     /// Set only to force a layout; `layoutMetrics` falls back to the one the size class asks for.
     @Entry var layoutMetricsOverride: LayoutMetrics?
 
@@ -256,7 +258,12 @@ extension EnvironmentValues {
     /// Appearance, so it follows window resizes and a change of card size, spacing, corners or columns. A forced set is taken as given:
     /// screens that adjust the metrics they read (Home's margin) pass on metrics that are already customised.
     var layoutMetrics: LayoutMetrics {
-        get { layoutMetricsOverride ?? (horizontalSizeClass == .compact ? LayoutMetrics.compact : LayoutMetrics.regular).customised(by: appAppearance) }
+        get {
+            if let layoutMetricsOverride { return layoutMetricsOverride }
+            var metrics = (horizontalSizeClass == .compact ? LayoutMetrics.compact : .regular).customised(by: appAppearance)
+            metrics.pageMargin = max(metrics.pageMargin, minimumPageMargin)
+            return metrics
+        }
         set { layoutMetricsOverride = newValue }
     }
 }
