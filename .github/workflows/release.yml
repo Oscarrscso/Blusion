@@ -209,6 +209,11 @@ jobs:
               groups[group] += 1
           notes = [f"Alpha source release **{version}**. The number is the app source commit count at sync time.", "", "### Changes"]
           notes += [f"- {group}: {count} file{'s' if count != 1 else ''} updated." for group, count in sorted(groups.items())]
+          # Each public sync commit lists the source commit titles it carries as "- " lines.
+          bodies = git("log", "--format=%B", f"{baseline}..HEAD" if previous.returncode == 0 else "HEAD")
+          commits = list(dict.fromkeys(line for line in bodies.splitlines() if line.startswith("- ")))
+          if commits:
+              notes += ["", "### Commits"] + commits
           if previous.returncode == 0:
               notes += ["", f"[Full changes](https://github.com/{os.environ['GITHUB_REPOSITORY']}/compare/{baseline}...{version})"]
           notes += [
