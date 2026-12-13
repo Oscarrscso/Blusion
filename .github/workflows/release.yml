@@ -136,7 +136,9 @@ jobs:
           fi
           [[ -n "$selected" && -d "$selected" ]] || { echo "Xcode 26 is not installed"; exit 1; }
           sudo xcode-select -s "$selected/Contents/Developer"
-          xcodebuild -version | head -n 1 | grep -q '^Xcode 26' || { xcodebuild -version; echo "Xcode 26 is required"; exit 1; }
+          # Read the whole output first: a pipe that closes early makes xcodebuild abort on SIGPIPE.
+          version="$(xcodebuild -version)"
+          [[ "$version" == "Xcode 26"* ]] || { echo "$version"; echo "Xcode 26 is required"; exit 1; }
           echo "Selected ${selected}"
       - name: Install XcodeGen
         run: brew install xcodegen
