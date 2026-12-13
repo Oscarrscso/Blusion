@@ -713,7 +713,7 @@ private struct HeroTextShade: ViewModifier {
         content.background {
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay { Color.black.opacity(0.45) }
+                .overlay { Color.black.opacity(0.7) }
                 .mask {
                     RoundedRectangle(cornerRadius: Self.fade, style: .continuous)
                         .padding(Self.fade)
