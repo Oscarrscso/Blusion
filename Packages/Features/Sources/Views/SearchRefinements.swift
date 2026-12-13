@@ -125,6 +125,7 @@ struct SearchRefinements: View {
                 }
             }
             .buttonStyle(PointingHandButtonStyle(style: .bordered))
+            .pickerStyle(.inline)
         }
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("search.refinements")

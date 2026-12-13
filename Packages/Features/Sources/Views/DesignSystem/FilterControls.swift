@@ -1,7 +1,8 @@
 #if canImport(UIKit)
 import SwiftUI
 
-/// Apply the filter's shape to the native menu too, so its border and presentation preview match its label.
+/// Apply the filter's shape to the native menu too, so its border and presentation preview match its label. Pickers in it list their
+/// options in the menu itself rather than behind a submenu (the default on Mac), so one tap opens the choices.
 struct FilterMenu<Content: View, Label: View>: View {
     @Environment(\.layoutMetrics) private var metrics
     var minHeight: CGFloat = 44
@@ -11,7 +12,7 @@ struct FilterMenu<Content: View, Label: View>: View {
     var body: some View {
         let radius = minHeight / 2 * metrics.cornerScale(for: .filters)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Menu { content } label: { label }
+        Menu { content.pickerStyle(.inline) } label: { label }
             .buttonStyle(.hoverPlain)
             .buttonBorderShape(.roundedRectangle(radius: radius))
             .contentShape(shape)
