@@ -52,8 +52,8 @@ struct DetailEpisodes: View {
 
     /// The preview has one surface; its artwork, clipping and outline use this already-scaled radius.
     private var previewCornerRadius: CGFloat { Theme.Radius.surface * metrics.cornerScale(for: .panels) }
-    /// The IMDb mark in the episode menus, in points. Both menus draw it at this size: the asset is 48 points, far larger than the check marks.
-    private static let menuLogoSize: CGFloat = 16
+    /// The IMDb mark in the episode menu, in points: level with the symbols beside it.
+    private static let menuLogoSize: CGFloat = 18
 
     var body: some View {
         let width = episodeWidth(pageWidth: pageWidth)
@@ -337,19 +337,15 @@ struct DetailEpisodes: View {
         let request = model.request(for: video)
         let watched = model.isWatched(video)
         let download = model.downloadManager?.item(for: request)
-        // The palette's titles do not show in the landscape preview, so Watched and Download carry their captions in their images.
         // Each symbol fills while its state holds.
-        let watchedAction = UIAction(title: "Watched",
-                                     image: Self.paletteItem(Self.paletteSymbol(watched ? "checkmark.circle.fill" : "checkmark.circle"),
-                                                             caption: "Watched", mode: .alwaysTemplate)) { _ in
+        let watchedAction = UIAction(title: "Watched", image: UIImage(systemName: watched ? "checkmark.circle.fill" : "checkmark.circle")) { _ in
             Task { @MainActor in
                 await model.setWatched(!watched, for: request)
                 await titleActions.refresh()
             }
         }
         let downloadAction = UIAction(title: download == nil ? "Download" : "Delete",
-                                      image: Self.paletteItem(Self.paletteSymbol(download == nil ? "arrow.down.circle" : "trash"),
-                                                              caption: download == nil ? "Download" : "Delete", mode: .alwaysTemplate),
+                                      image: UIImage(systemName: download == nil ? "arrow.down.circle" : "trash"),
                                       attributes: download == nil ? [] : .destructive) { _ in
             Task { @MainActor in
                 Haptics.play(.buttons)
@@ -357,55 +353,47 @@ struct DetailEpisodes: View {
             }
         }
         let imdbMode: UIImage.RenderingMode = ratings?.showsColouredLogos == true ? .alwaysOriginal : .alwaysTemplate
-        let imdbAction = UIAction(title: "IMDb", image: Self.paletteItem(Self.menuIMDbLogo(), caption: nil, mode: imdbMode)) { _ in
+        let imdbAction = UIAction(title: "IMDb", image: Self.menuIMDbLogo()?.withRenderingMode(imdbMode)) { _ in
             Task { @MainActor in
                 guard let ratings else { return }
                 await EpisodeIMDbReviews.open(request, ratings: ratings)
             }
         }
-        let controls = UIMenu(options: [.displayInline, .displayAsPalette], children: [watchedAction, downloadAction, imdbAction])
-        controls.preferredElementSize = .large
-        let watchedThroughSymbol = model.isWatchedThrough(video) ? "checkmark.circle.fill" : "checkmark.circle"
-        let watchedThroughAction = UIAction(title: "All previous episodes watched",
-                                            image: UIImage(systemName: watchedThroughSymbol),
-                                            attributes: GhostMode.isOn ? .disabled : []) { _ in
-            Task { @MainActor in
-                await model.markEpisodesWatched(through: video)
-                await titleActions.refresh()
-            }
-        }
+        // The system's compact row: each symbol over its own title.
+        let controls = UIMenu(options: .displayInline, children: [watchedAction, downloadAction, imdbAction])
+        controls.preferredElementSize = .medium
         var sections = [controls]
         if canPlay(video, request) {
-            let infuse = UIAction(title: "Play with Infuse", image: UIImage(systemName: "play.rectangle.on.rectangle")) { _ in
-                Task { @MainActor in
-                    Haptics.play(.buttons)
-                    playWithInfuse(request)
-                }
-            }
             let selector = UIAction(title: "Stream Selector", image: UIImage(systemName: "arrow.up.right.square")) { _ in
                 Task { @MainActor in
                     Haptics.play(.buttons)
                     showStreamSelector(request)
                 }
             }
-            sections.append(UIMenu(options: .displayInline, children: [infuse, selector]))
+            let infuse = UIAction(title: "Play with Infuse", image: UIImage(systemName: "play.rectangle.on.rectangle")) { _ in
+                Task { @MainActor in
+                    Haptics.play(.buttons)
+                    playWithInfuse(request)
+                }
+            }
+            // Every way to play sits in one group. A series has no Best Blurays disc, so Highest Quality carries no mark.
+            let qualities = PlayQualityMenu.menu(disc: nil) { playAtQuality(request, $0) }
+            sections.append(UIMenu(options: .displayInline, children: qualities.children + [selector, infuse]))
         }
-        sections.append(UIMenu(options: .displayInline, children: [watchedThroughAction]))
-        // A series has no Best Blurays disc, so Highest Quality carries no mark.
-        if canPlay(video, request) { sections.append(PlayQualityMenu.menu(disc: nil) { playAtQuality(request, $0) }) }
+        // With nothing earlier to mark, this would only repeat Watched.
+        if model.hasEarlierEpisodes(than: video) {
+            let watchedThroughSymbol = model.isWatchedThrough(video) ? "checkmark.rectangle.stack.fill" : "checkmark.rectangle.stack"
+            let watchedThroughAction = UIAction(title: "Watched Up to Here",
+                                                image: UIImage(systemName: watchedThroughSymbol),
+                                                attributes: GhostMode.isOn ? .disabled : []) { _ in
+                Task { @MainActor in
+                    await model.markEpisodesWatched(through: video)
+                    await titleActions.refresh()
+                }
+            }
+            sections.append(UIMenu(options: .displayInline, children: [watchedThroughAction]))
+        }
         return UIMenu(children: sections)
-    }
-
-    /// Each palette item is one image: its glyph in a row of `paletteGlyphSide` points, with its caption, if any, under it. Every item is the
-    /// height of a captioned one, so the glyphs line up whether or not they have a caption.
-    private static let paletteGlyphSide: CGFloat = 22
-    private static var paletteCaptionFont: UIFont { .systemFont(ofSize: 10, weight: .medium) }
-    private static var paletteCaptionAttributes: [NSAttributedString.Key: Any] {
-        [.font: paletteCaptionFont, .foregroundColor: UIColor.black]
-    }
-
-    private static func paletteSymbol(_ name: String) -> UIImage? {
-        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular))
     }
 
     /// The IMDb mark at the menu's size: the asset is 48 points, far larger than the glyphs beside it.
@@ -413,18 +401,6 @@ struct DetailEpisodes: View {
         guard let logo = UIImage(named: "ReviewIMDb") else { return nil }
         let size = CGSize(width: menuLogoSize, height: menuLogoSize)
         return UIGraphicsImageRenderer(size: size).image { _ in logo.draw(in: CGRect(origin: .zero, size: size)) }
-    }
-
-    private static func paletteItem(_ glyph: UIImage?, caption: String?, mode: UIImage.RenderingMode) -> UIImage? {
-        guard let glyph else { return nil }
-        let captionSize = caption?.size(withAttributes: paletteCaptionAttributes) ?? .zero
-        let side = paletteGlyphSide
-        let size = CGSize(width: max(side, ceil(captionSize.width)), height: side + 2 + ceil(paletteCaptionFont.lineHeight))
-        let image = UIGraphicsImageRenderer(size: size).image { _ in
-            glyph.draw(at: CGPoint(x: (size.width - glyph.size.width) / 2, y: (side - glyph.size.height) / 2))
-            caption?.draw(at: CGPoint(x: (size.width - captionSize.width) / 2, y: side + 2), withAttributes: paletteCaptionAttributes)
-        }
-        return image.withRenderingMode(mode)
     }
 
     /// An episode that has aired and has streams, which its card would play.

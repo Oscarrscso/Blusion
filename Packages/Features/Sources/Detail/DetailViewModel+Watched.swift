@@ -102,6 +102,9 @@ extension DetailViewModel {
         return !aired.isEmpty && aired.allSatisfy { isWatched($0) }
     }
 
+    /// True when a mark-through from the selected episode covers more than that episode.
+    func hasEarlierEpisodes(than selected: Video) -> Bool { episodesThrough(selected).count > 1 }
+
     /// The episodes through the selected one, inclusive, in season/episode order: none when the selected episode is not listed.
     private func episodesThrough(_ selected: Video) -> [Video] {
         guard let season = selected.season else { return [] }
