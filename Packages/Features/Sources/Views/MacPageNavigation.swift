@@ -94,12 +94,12 @@ struct MacPageNavigation: View {
         }
         .frame(maxWidth: Self.maxWidth)
         .frame(height: Self.controlHeight)
-        // A soft shadow under the control, so it stands out from whatever the page shows behind it.
+        // Glass behind the whole control, so its names read over any picture and its edge is the capsule's own.
         .background {
-            Capsule()
-                .fill(.black.opacity(0.45))
-                .blur(radius: 10)
-                .offset(y: 3)
+            let shape = ScaledCapsule(scale: metrics.cornerScale(for: .filters))
+            Color.clear
+                .glassEffect(.regular.tint(.black.opacity(0.32)), in: shape)
+                .buttonOutline(shape)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -207,8 +207,10 @@ struct MacPageNavigationOverlay: View {
             .offset(y: scroll.isHidden && !reduceMotion ? -MacPageNavigation.height : 0)
             .opacity(scroll.isHidden && reduceMotion ? 0 : 1)
             .animation(reduceMotion ? Theme.Motion.fade : Theme.Motion.standard, value: scroll.isHidden)
-            .frame(height: MacPageNavigation.height, alignment: .top)
+            // Clipped at the top, which it slides out through, and well past its foot, where the glass's soft shadow would end in a line.
+            .frame(height: MacPageNavigation.height * 2, alignment: .top)
             .clipped()
+            .frame(height: MacPageNavigation.height, alignment: .top)
             .allowsHitTesting(!scroll.isHidden)
     }
 }

@@ -111,8 +111,8 @@ struct DetailHero<Controls: View, TrailerPanel: View, Synopsis: View>: View {
             }
             HeroPicture(slot: pictureSlot, isRevealed: isRevealed, contentMode: .fill, alignment: .center, preview: model.preview,
                         standInFromBackdrop: true, usesSystemSpinner: true,
-                        textArea: .behind(textEnd: textEnd, textTop: textTop,
-                                          origin: size.width + TitleHero.landscapeBackdropShift - artWidth, frameWidth: artWidth))
+                        textArea: .blur(textEnd: textEnd, textTop: textTop,
+                                        origin: size.width + TitleHero.landscapeBackdropShift - artWidth, frameWidth: artWidth))
                 .frame(width: artWidth)
                 .frame(maxHeight: .infinity)
                 .modifier(DetailHeroScrollZoom(scroll: scroll))

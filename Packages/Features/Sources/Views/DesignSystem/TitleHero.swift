@@ -724,10 +724,17 @@ struct HeroTextArea: Equatable {
 
     /// The area behind text that ends `textEnd` from the page's leading edge and starts `textTop` of the hero's height above its foot,
     /// over a frame that starts at `origin`. It keeps close to the text, so the rest of the picture stays sharp. `rise` is how far it fades
-    /// above the text, as a share of the height.
-    static func behind(textEnd: CGFloat, textTop: CGFloat, origin: CGFloat = 0, frameWidth: CGFloat, rise: CGFloat = 0.15) -> HeroTextArea {
+    /// above the text, as a share of the height; `full` is where it reaches full strength, as a share of `textTop`.
+    static func behind(textEnd: CGFloat, textTop: CGFloat, origin: CGFloat = 0, frameWidth: CGFloat, rise: CGFloat = 0.15,
+                       full: CGFloat = 1) -> HeroTextArea {
         let width = max(1, frameWidth), end = textEnd - origin
-        return HeroTextArea(across: Fade(solid: (end - 44) / width, clear: (end + 84) / width), up: Fade(solid: textTop, clear: textTop + rise))
+        return HeroTextArea(across: Fade(solid: (end - 44) / width, clear: (end + 84) / width),
+                            up: Fade(solid: textTop * full, clear: textTop + rise))
+    }
+
+    /// The blur's area: light at the top of the text, then growing down through the synopsis to full strength, as an episode card's does.
+    static func blur(textEnd: CGFloat, textTop: CGFloat, origin: CGFloat = 0, frameWidth: CGFloat) -> HeroTextArea {
+        behind(textEnd: textEnd, textTop: textTop, origin: origin, frameWidth: frameWidth, rise: 0.04, full: 0.35)
     }
 }
 
@@ -800,7 +807,8 @@ extension View {
     }
 }
 
-/// The dark under a title page's text where it sits over the picture, on Mac and in landscape. It follows the blur's shape.
+/// The dark under a title page's text where it sits over the picture, on Mac and in landscape. It is full from the top of the text, above
+/// where the blur is, so the metadata reads over a sharp picture.
 struct HeroTextShade: View {
     let area: HeroTextArea
 

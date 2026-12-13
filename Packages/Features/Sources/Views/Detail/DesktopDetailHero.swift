@@ -76,15 +76,14 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
             .heroTextSpace()
     }
 
-    /// The part of the picture behind the metadata, synopsis, controls and ratings.
-    private var textArea: HeroTextArea {
-        .behind(textEnd: contentMargin + Self.textWidth, textTop: textTop, frameWidth: size.width)
-    }
+    /// Where the metadata, synopsis, controls and ratings end across the picture.
+    private var textEnd: CGFloat { contentMargin + Self.textWidth }
 
     private var artwork: some View {
         ZStack(alignment: .bottomLeading) {
             HeroPicture(slot: pictureSlot, isRevealed: isRevealed, contentMode: .fill, alignment: .center, preview: model.preview,
-                        standInFromBackdrop: true, usesSystemSpinner: true, textArea: textArea)
+                        standInFromBackdrop: true, usesSystemSpinner: true,
+                        textArea: .blur(textEnd: textEnd, textTop: textTop, frameWidth: size.width))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(DetailHeroScrollZoom(scroll: scroll))
                 .clipped()
@@ -95,7 +94,7 @@ struct DesktopDetailHero<Controls: View, Trailer: View, Synopsis: View, Informat
                 .init(color: .clear, location: 1),
             ], startPoint: .leading, endPoint: .trailing)
             .allowsHitTesting(false)
-            HeroTextShade(area: textArea)
+            HeroTextShade(area: .behind(textEnd: textEnd, textTop: textTop, frameWidth: size.width))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(LandscapeHeroFade())
