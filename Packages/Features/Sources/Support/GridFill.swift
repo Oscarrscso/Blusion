@@ -27,4 +27,11 @@ enum GridFill {
         let count = max(1, count)
         return max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
     }
+
+    /// How many cards fill `height` in rows of `columns` cards `cardHeight` tall: whole rows only, the last one reaching the bottom or
+    /// past it. None before the height is known.
+    static func cardCount(filling height: CGFloat, columns: Int, cardHeight: CGFloat, spacing: CGFloat) -> Int {
+        guard height > 0, cardHeight > 0 else { return 0 }
+        return max(1, columns) * max(1, Int(((height + spacing) / (cardHeight + spacing)).rounded(.up)))
+    }
 }

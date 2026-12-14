@@ -338,8 +338,8 @@ struct MacGridPage: View {
         case full(id: String, view: AnyView, spacingAfter: CGFloat = 0)
         case grid(MacTitleGrid)
         /// Blank cards while a grid's first titles load, laid out by the page exactly as the grid of `aspect` will be: the same columns,
-        /// card width and height, and gaps, so each title lands where its placeholder stood.
-        case placeholders(id: String, aspect: CardAspect = .poster, fillsWidth: Bool = true, count: Int = 18)
+        /// card width and height, and gaps, so each title lands where its placeholder stood. Whole rows of them fill the window.
+        case placeholders(id: String, aspect: CardAspect = .poster, fillsWidth: Bool = true)
     }
 
     let parts: [Part]
@@ -350,6 +350,9 @@ struct MacGridPage: View {
     @State private var zoomScope = UUID().uuidString
     @Environment(MacNavigationScrollState.self) private var navigation: MacNavigationScrollState?
     @Environment(\.layoutMetrics) private var metrics
+    @Environment(\.isLandscape) private var isLandscape
+    /// The page's size, which sets how many placeholders fill it.
+    @State private var pageSize = CGSize.zero
     /// This page's place in the navigation's scroll tracking (see `MacNavigationScrollState`).
     @State private var scrollID = UUID()
 
@@ -359,6 +362,7 @@ struct MacGridPage: View {
                        onScrollOffset: { [navigation, scrollID] offset, maxOffset in
                            navigation?.update(offset: offset, maxOffset: maxOffset, from: scrollID)
                        })
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
             .environment(\.zoomScope, zoomScope)
             .background { MacGridLookahead(grids: grids, visible: visible) }
             .onAppear { navigation?.show() }
@@ -381,8 +385,9 @@ struct MacGridPage: View {
                                                                 cell: { index in grid.card(index, items[index]) }),
                                        spacingAfter: grid.spacingAfter,
                                        onVisibleRange: { visible.set($0, for: grid.id) })
-            case .placeholders(let id, let aspect, let fillsWidth, let count):
-                return CollectionBlock(id: id, kind: .grid(ids: (0..<max(count, 0)).map { "placeholder\($0)" }, aspect: aspect,
+            case .placeholders(let id, let aspect, let fillsWidth):
+                let count = placeholderCount(aspect: aspect, fillsWidth: fillsWidth)
+                return CollectionBlock(id: id, kind: .grid(ids: (0..<count).map { "placeholder\($0)" }, aspect: aspect,
                                                            fillsWidth: fillsWidth, cell: { _ in
                     AnyView(CardPlaceholder(aspect: aspect, fill: AnyShapeStyle(.quaternary)).stretched()
                         .shimmering()
@@ -390,6 +395,15 @@ struct MacGridPage: View {
                 }))
             }
         }
+    }
+
+    /// Enough placeholders for the page's whole height, in the columns its grid will have.
+    private func placeholderCount(aspect: CardAspect, fillsWidth: Bool) -> Int {
+        let (columns, width) = CollectionPage.Coordinator.columns(for: aspect, fillsWidth: fillsWidth,
+                                                                  available: max(0, pageSize.width - metrics.pageMargin * 2),
+                                                                  metrics: metrics, inLandscape: isLandscape)
+        let artwork: CardAspect = isLandscape && aspect == .poster ? .wide : aspect
+        return GridFill.cardCount(filling: pageSize.height, columns: columns, cardHeight: width / artwork.ratio, spacing: metrics.cardSpacing)
     }
 }
 
