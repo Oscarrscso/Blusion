@@ -121,11 +121,14 @@ public struct TraktSyncState: Codable, Sendable, Equatable {
     var activities: TraktLastActivities?
     /// When everything was last read whatever the change dates said.
     var lastFullPull: Date?
+    /// Set in files written since the whole watched history is read: earlier builds got its first page only, and no episodes.
+    private let readsWholeHistory = true
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case operations, removedSaved, unwatched, removedPlayback, syncedSaved, syncedWatched, collected, activities, lastFullPull
+        case readsWholeHistory
     }
 
     /// A file written by an earlier build decodes with what it has; anything missing starts empty.
@@ -140,6 +143,8 @@ public struct TraktSyncState: Codable, Sendable, Equatable {
         collected = try container.decodeIfPresent(Set<String>.self, forKey: .collected) ?? []
         activities = try container.decodeIfPresent(TraktLastActivities.self, forKey: .activities)
         lastFullPull = try container.decodeIfPresent(Date.self, forKey: .lastFullPull)
+        // An earlier build's history is read again at the next sync, which brings back the watched marks it cleared by mistake.
+        if try container.decodeIfPresent(Bool.self, forKey: .readsWholeHistory) == nil { lastFullPull = nil }
     }
 }
 

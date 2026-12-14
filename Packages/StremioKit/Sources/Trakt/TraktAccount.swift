@@ -328,23 +328,31 @@ public actor TraktAccount {
 
     /// Collected titles with the date each was collected: movies by `collected_at`, shows by `last_collected_at`.
     public func collectionEntries() async throws -> [TraktSavedItem] {
-        var items: [TraktSavedItem] = []
-        var page = 1
-        while true {
-            let result = try await authorizedRequest(path: "sync/collection/movies?page=\(page)&limit=100&extended=full")
-            items += try decodeEntries(result.data).compactMap(\.collectionItem)
-            let pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
-            guard page < pageCount else { break }
-            page += 1
-        }
-        let shows = try await authorizedRequest(path: "sync/collection/shows?extended=full")
-        return items + (try decodeEntries(shows.data).compactMap(\.collectionItem))
+        let movies = try await allEntries("sync/collection/movies", extended: "full")
+        let shows = try await allEntries("sync/collection/shows", extended: "full")
+        return (movies + shows).compactMap(\.collectionItem)
     }
 
+    /// Every watched movie and episode. Trakt sends a show's episodes only for `extended=progress`; a list of shows without any is an
+    /// unreadable answer, not a history with nothing in it, since sync clears the marks that are missing here.
     public func watched() async throws -> [TraktWatchedItem] {
-        let movies = try await authorizedRequest(path: "sync/watched/movies?extended=full")
-        let shows = try await authorizedRequest(path: "sync/watched/shows?extended=full")
-        return try (decodeEntries(movies.data) + decodeEntries(shows.data)).flatMap(\.watchedItems)
+        let movies = try await allEntries("sync/watched/movies", extended: "full")
+        let shows = try await allEntries("sync/watched/shows", extended: "progress")
+        guard shows.isEmpty || shows.contains(where: { $0.seasons != nil }) else { throw TraktAccountError.invalidResponse }
+        return (movies + shows).flatMap(\.watchedItems)
+    }
+
+    /// Every page of a list. A request that names no page gets only the first 100 entries.
+    private func allEntries(_ path: String, extended: String) async throws -> [TraktSyncEntry] {
+        var entries: [TraktSyncEntry] = []
+        var page = 1
+        while true {
+            let result = try await authorizedRequest(path: "\(path)?page=\(page)&limit=100&extended=\(extended)")
+            entries += try decodeEntries(result.data)
+            let pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
+            guard page < pageCount else { return entries }
+            page += 1
+        }
     }
 
     /// Paused movies and episodes, authenticated with the same persisted/refreshable token as library sync.
@@ -509,7 +517,7 @@ public actor TraktAccount {
             return try await withDeadline(seconds: 20) { [request, transport, syncAllowed] in
                 // A paginated sync or token refresh can outlive the permission to send another authenticated request.
                 if isSync, !syncAllowed() { throw CancellationError() }
-                // Full watch history comes unpaged in one body, which outgrows the default 5 MiB for a long history.
+                // A page of watched shows lists every episode of each, which can outgrow the default 5 MiB.
                 return try await transport.send(request, limits: FetchLimits(maxBytes: 32 * 1024 * 1024, maxRedirects: 0))
             }
         } catch {
