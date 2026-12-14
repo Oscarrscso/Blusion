@@ -57,8 +57,8 @@ struct PersonView: View {
         }
         .scrollIndicators(.visible, axes: .vertical)
         .scrollIndicatorsFlash(onAppear: true)
-        // Phone landscape: no navigation bar; the page starts below the corner Back and the name sits on top of the landscape bar.
-        .contentMargins(.top, isPhoneInLandscape ? LandscapeTabBarState.backClearance : 0, for: .scrollContent)
+        // Phone landscape: no navigation bar; the name sits level with the corner Back, which the page's side margin already clears.
+        .contentMargins(.top, isPhoneInLandscape ? LandscapeTabBarState.cornerInset : 0, for: .scrollContent)
         .trackLandscapeTabScroll()
         .screenBackground()
         .pageNavigationBar(hidden: isPhoneInLandscape)
@@ -84,7 +84,7 @@ struct PersonView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
-        .padding(.top, Self.isDesktop || isPhoneInLandscape ? Theme.Spacing.l : 0)
+        .padding(.top, Self.isDesktop ? Theme.Spacing.l : 0)
     }
 
     /// The biography and any note on why the page is short, below the photos.
