@@ -196,8 +196,9 @@ struct StreamPickerView: View {
         // The last card scrolls clear of the tab bar and the mini player: the scroll content's bottom margin, not padding
         // inside it.
         .contentMargins(.bottom, Theme.Spacing.xxl, for: .scrollContent)
-        // A phone in landscape has no navigation bar here: the list starts below the glass Back drawn above Home (see `RootTabView`).
-        .contentMargins(.top, isPhoneInLandscapeOnPhone ? LandscapeTabBarState.backClearance : 0, for: .scrollContent)
+        // A phone in landscape has no navigation bar here: the header starts level with the glass Back drawn above Home (see
+        // `RootTabView`), which the list's side margin already clears.
+        .contentMargins(.top, isPhoneInLandscapeOnPhone ? LandscapeTabBarState.cornerInset : 0, for: .scrollContent)
         .trackLandscapeTabScroll()
         // The glow is a layer of the page, not of the list: it stays put under the navigation bar while the streams scroll over it.
         .background(alignment: .top) { ambientBackdrop }

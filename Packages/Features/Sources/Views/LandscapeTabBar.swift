@@ -92,8 +92,8 @@ final class LandscapeTabBarState {
     static let buttonDiameter: CGFloat = 44
     /// Where a page's content starts and ends in phone landscape, from the screen's side edges: past the corner buttons, with a clear gap.
     static let bodyInset: CGFloat = cornerInset + buttonDiameter + Theme.Spacing.l
-    /// The landscape Back button's corner gap and 44-point height. A page whose navigation bar is hidden in phone landscape starts its
-    /// content below this, so the button sits clear of the artwork at rest.
+    /// A landscape corner button's gap and 44-point height: what Settings keeps clear above and below its lists. Person pages and
+    /// the stream picker clear the buttons at the sides (`bodyInset`) and start at `cornerInset`, level with Back.
     static let backClearance: CGFloat = cornerInset + buttonDiameter
 }
 
