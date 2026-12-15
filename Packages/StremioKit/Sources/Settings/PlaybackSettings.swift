@@ -32,9 +32,10 @@ public enum DataSaverLevel: String, Sendable, Equatable, CaseIterable, Identifia
 }
 
 public struct PlaybackSettings: Sendable, Equatable, Codable {
-    /// Preferred vertical resolution (e.g. 1080). nil = best available.
     public var downloadsAllowCellular: Bool = false
     public var downloadsDeleteWhenWatched: Bool = false
+    public var downloadQuality: PlayQuality = .dataSaver
+    /// Preferred vertical resolution (e.g. 1080). nil = best available.
     public var preferredResolution: Int?
     /// Data Saver: automatic choices keep to 1080p or below and prefer efficient encodes to REMUXes and outsized files. Off by default.
     public var dataSaver: Bool = false
@@ -131,6 +132,15 @@ public struct PlaybackSettings: Sendable, Equatable, Codable {
     /// Settings' ranking, or a quality chosen for one play. Highest ranks by quality alone; Data Saver keeps to 1080p or below, and
     /// Ultra Saver to 720p.
     public func rankingPreferences(for quality: PlayQuality?) -> RankingPreferences {
+        rankingPreferences(for: quality, preferredResolution: preferredResolution)
+    }
+
+    /// Download quality is independent of the resolution and saver switches for streaming.
+    public var downloadRankingPreferences: RankingPreferences {
+        rankingPreferences(for: downloadQuality, preferredResolution: nil)
+    }
+
+    private func rankingPreferences(for quality: PlayQuality?, preferredResolution: Int?) -> RankingPreferences {
         let savesMoreData = quality.map { $0 == .ultraSaver } ?? (dataSaverLevel == .ultra)
         let savesData = quality.map(\.savesData) ?? dataSaver
         var resolution = quality == .highest ? nil : preferredResolution

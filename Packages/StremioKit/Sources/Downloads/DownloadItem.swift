@@ -61,6 +61,22 @@ public actor InMemoryDownloadStore: DownloadStore {
 }
 
 public enum DownloadEligibility {
+    /// One-tap downloads use Download Quality. A stream chosen by hand bypasses this ranking.
+    public static func preferredStream(in items: [RankedStream], duration: TimeInterval?, settings: PlaybackSettings,
+                                       config: PolicyConfiguration) -> RankedStream? {
+        let preferences = settings.downloadRankingPreferences
+        var fallback: RankedStream?
+        for candidate in AutoStreamRanking.ranked(items, duration: duration, preferences: preferences) {
+            let item = candidate.item
+            guard container(for: item, config: config) != nil else { continue }
+            guard let target = preferences.preferredResolution else { return item }
+            // Ranking uses distance, so 1440p can otherwise beat 720p when there is no 1080p file.
+            if !item.quality.hasConflictingResolution, let resolution = item.quality.resolution, resolution <= target { return item }
+            if fallback == nil { fallback = item }
+        }
+        return fallback
+    }
+
     public static func container(for item: RankedStream, config: PolicyConfiguration) -> MediaContainer? {
         guard case .direct(let url) = item.stream.source, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         let host = url.host?.lowercased() ?? ""

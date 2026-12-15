@@ -734,6 +734,7 @@ struct DetailView: View {
         request.pageWidth = backdropWidth
         request.pageHeight = backdropHeight
         request.scale = displayScale
+        if model.preview.type == "movie" { request.minimumBlurFraction = 0.07 }
         return request
     }
 

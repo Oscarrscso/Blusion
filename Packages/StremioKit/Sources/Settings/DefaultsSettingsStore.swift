@@ -6,6 +6,7 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
     public enum Keys {
         public static let downloadsAllowCellular = "settings.downloadsAllowCellular"
         public static let downloadsDeleteWhenWatched = "settings.downloadsDeleteWhenWatched"
+        public static let downloadQuality = "settings.downloadQuality"
         public static let preferredResolution = "settings.preferredResolution"
         public static let dataSaver = "settings.dataSaver"
         public static let ultraSaver = "settings.ultraSaver"
@@ -88,6 +89,9 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         result.dataSaver = defaults.bool(forKey: Keys.dataSaver)
         result.ultraSaver = defaults.bool(forKey: Keys.ultraSaver)
         result.downloadsDeleteWhenWatched = defaults.bool(forKey: Keys.downloadsDeleteWhenWatched)
+        if let quality = defaults.string(forKey: Keys.downloadQuality).flatMap(PlayQuality.init(rawValue:)) {
+            result.downloadQuality = quality
+        }
         return result
     }
 
@@ -96,6 +100,7 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         defaults.set(settings.dataSaver, forKey: Keys.dataSaver)
         defaults.set(settings.ultraSaver, forKey: Keys.ultraSaver)
         defaults.set(settings.downloadsDeleteWhenWatched, forKey: Keys.downloadsDeleteWhenWatched)
+        defaults.set(settings.downloadQuality.rawValue, forKey: Keys.downloadQuality)
         if let resolution = settings.preferredResolution, resolution > 0 {
             defaults.set(resolution, forKey: Keys.preferredResolution)
         } else {

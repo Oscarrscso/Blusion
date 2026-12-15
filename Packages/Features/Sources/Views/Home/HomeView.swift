@@ -328,7 +328,6 @@ struct HomeView: View {
             .background { backdropLayer }
             .screenBackground()
             .modifier(HeroScrollEdgeModifier(scroll: heroScroll))
-            .scrollEdgeEffectHidden(isPhoneInLandscape, for: .bottom)
             .ignoresSafeArea(.container, edges: ignoredEdges)
             .onChange(of: router.spotlightRevision) { _, _ in
                 var transaction = Transaction(animation: nil)

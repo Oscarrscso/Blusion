@@ -54,6 +54,10 @@ struct LibraryView: View {
         }
         // One side margin for everything on the page, in line with Back and the large title (see `LayoutMetrics.gridPage`).
         .environment(\.layoutMetrics, metrics.gridPage)
+        .navigationDestination(for: DownloadedShow.self) { show in
+            DownloadsView(services: services, filter: model.downloadFilter, clearFilters: { model.clearFilters() }, show: show)
+                .browsingBackNavigation()
+        }
         .onChange(of: actions?.savedIdentities) { Task { await model.load() } }
         .onChange(of: actions?.progressDates) { Task { await model.load() } }
         .accessibilityIdentifier("library.list")

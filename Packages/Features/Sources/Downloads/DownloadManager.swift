@@ -235,9 +235,8 @@ public final class DownloadManager {
         var listing = StreamListing(asking: fetched.asked, config: config)
         for await response in fetched.responses { listing.apply(response) }
         for await result in streams.sniff(listing.sniffTargets) { listing.setContainer(result.container, forKey: result.key) }
-        let preferences = await settings.load().rankingPreferences
-        guard let choice = AutoStreamRanking.ranked(listing.items, duration: request.expectedDuration, preferences: preferences)
-            .first(where: { DownloadEligibility.container(for: $0.item, config: config) != nil })?.item else {
+        guard let choice = DownloadEligibility.preferredStream(in: listing.items, duration: request.expectedDuration,
+                                                              settings: await settings.load(), config: config) else {
             errorMessage = "No downloadable streams"; return
         }
         await enqueue(choice, request: request)

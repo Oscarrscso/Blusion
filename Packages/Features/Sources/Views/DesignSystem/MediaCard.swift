@@ -243,8 +243,9 @@ struct MediaCard: View {
                 } else {
                     // A BetterPosters card waits for its own picture: the usual poster is only its fallback, for when that picture fails.
                     // The view is keyed by the picture, so turning the setting on or off starts the card from its placeholder.
-                    ArtworkImage(url: betterPosterURL ?? artworkURL, title: item.name, maxPixelSize: pixelSize,
-                                 fallbackURL: betterPosterURL == nil ? nil : artworkURL, usesFallback: $posterFellBack,
+                    let localArtwork = item.background?.isFileURL == true ? item.background : nil
+                    ArtworkImage(url: betterPosterURL ?? artworkURL ?? localArtwork, title: item.name, maxPixelSize: pixelSize,
+                                 fallbackURL: betterPosterURL == nil ? localArtwork : artworkURL, usesFallback: $posterFellBack,
                                  keepsPictureOnShow: betterPosterURL == nil && aspect == .poster)
                         .id(betterPosterURL)
                 }

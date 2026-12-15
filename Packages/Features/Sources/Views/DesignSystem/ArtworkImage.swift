@@ -482,16 +482,19 @@ enum ExtendedArtworkRenderer {
 
         let blur = CIFilter.maskedVariableBlur()
         let height: CGFloat
+        let minimumRadius = pageWidth * request.minimumBlurFraction
         if request.samplesLeadingEdge {
             height = bottom
+            let radius = max(minimumRadius, pageWidth * 9 / 16 * blurRadius)
+            let start = minimumRadius / radius
             let spread = CIFilter.smoothLinearGradient()
             spread.point0 = CGPoint(x: pageWidth, y: 0)
             spread.point1 = .zero
-            spread.color0 = CIColor(red: 0, green: 0, blue: 0)
+            spread.color0 = CIColor(red: start, green: start, blue: start)
             spread.color1 = CIColor(red: 1, green: 1, blue: 1)
             blur.inputImage = strip.clampedToExtent()
             blur.mask = spread.outputImage
-            blur.radius = Float(pageWidth * 9 / 16 * blurRadius)
+            blur.radius = Float(radius)
         } else {
             // Laid out as the page shows it at rest, so the band continues from where the picture ends on screen. Without the page's
             // height, the background starts at the picture's edge. Core Image counts up from the bottom.
@@ -511,8 +514,9 @@ enum ExtendedArtworkRenderer {
             // card's rate for as far as the page runs, up to `backdropWidestBlur`.
             let still = pageWidth * 9 / 16
             let seam = (1 - blurStart) / (blurEnd - blurStart)
-            let least = still * blurRadius * seam * seam * (3 - 2 * seam)
-            let widening = (still * blurRadius - least) / (still * (blurEnd - 1))
+            let seamRadius = still * blurRadius * seam * seam * (3 - 2 * seam)
+            let least = max(minimumRadius, seamRadius)
+            let widening = (still * blurRadius - seamRadius) / (still * (blurEnd - 1))
             let most = max(least, pageWidth * backdropWidestBlur)
             let reach = max(1, (most - least) / widening)
             let fan = [-1.0, 1.0].compactMap { direction -> CIImage? in
@@ -555,11 +559,14 @@ struct TitleBackdropRequest: Equatable, Sendable {
     /// The height of the page the background fills, which it is drawn at so the picture's edge falls where the page shows it.
     var pageHeight: CGFloat = 0
     var scale: CGFloat = 1
+    /// Keep fine details in the stretched strip soft even where it meets the sharp artwork.
+    var minimumBlurFraction: CGFloat = 0
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.image === rhs.image && lhs.frame == rhs.frame && lhs.visibleBottom == rhs.visibleBottom && lhs.alignsTop == rhs.alignsTop
             && lhs.samplesLeadingEdge == rhs.samplesLeadingEdge && lhs.trailingOverhang == rhs.trailingOverhang
             && lhs.pageWidth == rhs.pageWidth && lhs.pageHeight == rhs.pageHeight && lhs.scale == rhs.scale
+            && lhs.minimumBlurFraction == rhs.minimumBlurFraction
     }
 
     func render() -> UIImage? { ExtendedArtworkRenderer.backdrop(self) }

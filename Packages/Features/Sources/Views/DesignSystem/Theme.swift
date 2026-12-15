@@ -420,7 +420,7 @@ private struct ScreenBackgroundModifier: ViewModifier {
             .scrollBounceBehavior(.always, axes: .vertical)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollEdgeEffectHidden(isPhoneLandscape || Self.isMacCatalyst, for: .top)
-            .scrollEdgeEffectHidden(isPhoneLandscape && UIDevice.current.userInterfaceIdiom == .phone, for: .bottom)
+            .scrollEdgeEffectHidden(UIDevice.current.userInterfaceIdiom == .phone, for: .bottom)
             .pageTopBar(hidden: isPhoneLandscape)
             .macPageScroll(reservesNavigationSpace: reservesNavigationSpace)
     }

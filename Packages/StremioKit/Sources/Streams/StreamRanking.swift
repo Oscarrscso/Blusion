@@ -63,8 +63,8 @@ public struct RankingPreferences: Sendable, Equatable {
     }
 }
 
-/// A quality chosen for one play from a hold menu, instead of what Settings asks for.
-public enum PlayQuality: String, Sendable, Equatable {
+/// A quality chosen for one play or saved for automatic downloads.
+public enum PlayQuality: String, Sendable, Codable {
     /// The best release there is, whatever Settings' preferred quality or Data Saver says.
     case highest
     /// Data Saver's choice for this play, whether or not it is on in Settings.

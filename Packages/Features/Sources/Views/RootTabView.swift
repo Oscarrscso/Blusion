@@ -189,7 +189,7 @@ public struct RootTabView: View {
         .modifier(TabBarStyle())
         .background { appearance.pageBackground.ignoresSafeArea() }
         .scrollEdgeEffectHidden(isPhoneLandscape || Self.isMacCatalyst, for: .top)
-        .scrollEdgeEffectHidden(isPhoneInLandscape, for: .bottom)
+        .scrollEdgeEffectHidden(UIDevice.current.userInterfaceIdiom == .phone, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .pageTopBar(hidden: isPhoneLandscape)
         .tabBarMinimizeBehavior(Self.isMacCatalyst || isPhoneInLandscape || !appearance.minimisesTabBar ? .never : .onScrollDown)

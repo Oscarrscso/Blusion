@@ -3,11 +3,23 @@ import SwiftUI
 import StremioKit
 import PlayerKit
 
-/// One download as a card: its portrait poster on the left, and beside it the title, episode, quality, status,
-/// progress, speed and controls, with the details under them. The card's own background is a soft blur of the same artwork, tinted so the
-/// text reads; the thumbnail is drawn as it is. Tapping the card opens its title, while the download controls act independently.
+extension DownloadItem {
+    var titlePreview: MetaPreview {
+        let id = ContentID.seriesID(of: request.id, season: request.season, episode: request.episode)
+        return MetaPreview(id: id, type: request.type, name: downloadedShow?.name ?? request.title,
+                           poster: DownloadArtwork.poster(for: request), background: DownloadArtwork.backdrop(for: request),
+                           releaseInfo: request.year)
+    }
+
+    var fileFormat: String {
+        MediaContainer(rawValue: container).map { DownloadEligibility.fileExtension($0).uppercased() } ?? container.uppercased()
+    }
+}
+
+/// A transfer keeps its live controls. Inside a show each downloaded episode gets a compact row.
 struct DownloadCard: View {
     @Environment(\.layoutMetrics) private var metrics
+    @Environment(\.appAppearance) private var appearance
     let item: DownloadItem
     let manager: DownloadManager
     let progress: WatchProgress?
@@ -17,11 +29,8 @@ struct DownloadCard: View {
     let play: () -> Void
     @Environment(\.displayScale) private var displayScale
 
-    private var format: String {
-        MediaContainer(rawValue: item.container).map { DownloadEligibility.fileExtension($0).uppercased() } ?? item.container.uppercased()
-    }
     private var summary: String {
-        [item.mediaDetails?["Resolution"], format, item.mediaDetails?["Video"], item.mediaDetails?["Dynamic Range"]]
+        [item.mediaDetails?["Resolution"], item.fileFormat, item.mediaDetails?["Video"], item.mediaDetails?["Dynamic Range"]]
             .compactMap { $0 }.joined(separator: " · ")
     }
     private var episodeLine: String? {
@@ -31,14 +40,6 @@ struct DownloadCard: View {
     private var statusLine: String {
         if item.pendingDeletion == true { return "Deleting" }
         return item.state == .complete ? "Downloaded" : item.state.rawValue.capitalized
-    }
-    /// Episodes open their parent series, while movies open their own title page.
-    private var titlePreview: MetaPreview {
-        let request = item.request
-        let name = request.seriesName ?? request.title.components(separatedBy: " · ").first ?? request.title
-        return MetaPreview(id: ContentID(request.id).baseID, type: request.type, name: name,
-                           poster: DownloadArtwork.poster(for: request), background: DownloadArtwork.backdrop(for: request),
-                           releaseInfo: request.year)
     }
     /// The artwork's pixel size, shared by the poster and blurred backdrop.
     private var pixelSize: CGFloat { LandscapeArtwork.maxPixelSize(width: thumbnailWidth, scale: displayScale) }
@@ -50,36 +51,72 @@ struct DownloadCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                thumbnail
-                info
+            if item.state == .complete {
+                HStack(spacing: Theme.Spacing.m) {
+                    Button(action: play) { episodeLabel }
+                        .buttonStyle(.hoverPlain)
+                    controls
+                }
+            } else {
+                HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                    thumbnail
+                    info
+                }
             }
-            DisclosureGroup("Details") { details }
-                .appFont(style: .subheadline, weight: .regular, role: .interface)
-                .tint(.white)
+            DisclosureGroup("Details") {
+                DownloadFileDetails(item: item, progress: progress, addonName: addonName)
+            }
+            .appFont(style: .subheadline, weight: .regular, role: .interface)
+            .tint(.white)
         }
         .foregroundStyle(.white)
         .padding(Theme.Spacing.m)
         .background {
-            NavigationLink(value: titlePreview) {
-                backdrop.contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous))
+            if item.state == .complete {
+                RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous)
+                    .fill(Theme.surface)
+            } else {
+                NavigationLink(value: item.titlePreview) {
+                    backdrop.contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous))
+                }
+                .buttonStyle(.hoverPlain)
+                .accessibilityHidden(true)
             }
-            .buttonStyle(.hoverPlain)
-            .accessibilityHidden(true)
         }
         .glassHairline(RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous))
         .accessibilityIdentifier("download.\(item.id.uuidString)")
     }
 
+    private var episodeLabel: some View {
+        let hidden = appearance.hidesSpoilers && appearance.spoilerTitles && progress?.isWatched != true && (progress?.fraction ?? 0) == 0
+        let name = WatchedCards.episodeName(in: item.request.title) ?? item.request.title
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.xs) {
+                if let number = item.episodeNumber { Text(number).appFont(.eyebrow) }
+                if progress?.isWatched == true { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Watched") }
+            }
+            .foregroundStyle(Theme.dimText)
+            if !hidden || item.episodeNumber == nil {
+                Text(name).appFont(.cardTitle).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            Text(summary).appFont(.cardSubtitle).foregroundStyle(Theme.dimText).lineLimit(1)
+            if let progress, !progress.isWatched, progress.fraction > 0 {
+                ProgressView(value: progress.fraction).tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
     /// The standard 2:3 poster; tapping it opens the movie or series.
     private var thumbnail: some View {
-        NavigationLink(value: titlePreview) {
+        NavigationLink(value: item.titlePreview) {
             ArtworkImage(url: DownloadArtwork.poster(for: item.request), maxPixelSize: pixelSize, fallbackURL: picture.url)
                 .frame(width: thumbnailWidth, height: thumbnailWidth / CardAspect.poster.ratio)
                 .mediaArtwork(cornerRadius: Theme.Radius.poster)
         }
         .buttonStyle(.hoverPlain)
-        .accessibilityLabel("Open \(titlePreview.name)")
+        .accessibilityLabel("Open \(item.titlePreview.name)")
     }
 
     /// The text beside the thumbnail. Its controls sit in the status row, so the card is as tall as its text and no taller.
@@ -163,10 +200,29 @@ struct DownloadCard: View {
         }
     }
 
-    private var details: some View {
+    /// The artwork, blurred and tinted: soft enough that the card reads as its title's colours, and dim enough that its text reads. It is
+    /// scaled up a little so the blur's soft edge falls outside the card.
+    private var backdrop: some View {
+        ZStack {
+            ArtworkImage(url: picture.url, maxPixelSize: pixelSize, fallbackURL: picture.fallback)
+                .scaleEffect(1.35)
+                .blur(radius: 44, opaque: true)
+            Color.black.opacity(0.5)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+struct DownloadFileDetails: View {
+    let item: DownloadItem
+    let progress: WatchProgress?
+    let addonName: String?
+
+    var body: some View {
         VStack(spacing: Theme.Spacing.s) {
             LabeledContent("Type", value: item.request.episode != nil ? "Episode" : item.request.type.capitalized)
-            LabeledContent("Format", value: format)
+            LabeledContent("Format", value: item.fileFormat)
             ForEach(["Resolution", "Source", "Release", "Video", "Dynamic Range", "Audio"], id: \.self) { key in
                 if let value = item.mediaDetails?[key] { LabeledContent(key, value: value) }
             }
@@ -189,19 +245,6 @@ struct DownloadCard: View {
         }
         .appFont(style: .subheadline, weight: .regular, role: .interface)
         .padding(.top, Theme.Spacing.s)
-    }
-
-    /// The artwork, blurred and tinted: soft enough that the card reads as its title's colours, and dim enough that its text reads. It is
-    /// scaled up a little so the blur's soft edge falls outside the card.
-    private var backdrop: some View {
-        ZStack {
-            ArtworkImage(url: picture.url, maxPixelSize: pixelSize, fallbackURL: picture.fallback)
-                .scaleEffect(1.35)
-                .blur(radius: 44, opaque: true)
-            Color.black.opacity(0.5)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card * metrics.cornerScale(for: .panels), style: .continuous))
-        .accessibilityHidden(true)
     }
 }
 #endif
