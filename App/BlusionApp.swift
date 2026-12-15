@@ -328,13 +328,19 @@ final class DownloadAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
         return true
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+    // The completion-handler forms, not the async ones: the async forms finish off the main thread, and UserNotifications then
+    // stops the app with "Call must be made on main thread" when a notification is tapped.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let raw = response.notification.request.content.userInfo["download"] as? String, let id = UUID(uuidString: raw) else { return }
-        await AppShortcutInbox.shared.submit(.openDownload(id))
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let raw = response.notification.request.content.userInfo["download"] as? String
+        completionHandler()
+        guard let raw, let id = UUID(uuidString: raw) else { return }
+        Task { await AppShortcutInbox.shared.submit(.openDownload(id)) }
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
