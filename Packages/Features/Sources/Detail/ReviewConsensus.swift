@@ -133,6 +133,7 @@ enum ReviewConsensusReader {
 
     /// The summarizer for this device, or nil where Apple Intelligence is not available: then no consensus is shown.
     static func available() -> (any ReviewSummarizing)? {
+        if ReviewSummaryModel.selected == .qwen { return OllamaReviewSummarizer() }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *), case .available = SystemLanguageModel.default.availability {
             return ModelReviewSummarizer()

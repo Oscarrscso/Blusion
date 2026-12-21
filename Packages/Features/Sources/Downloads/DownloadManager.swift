@@ -29,6 +29,7 @@ public final class DownloadManager {
     private(set) var enqueueing: Set<String> = []
     private(set) var streamDownloads: [String: UUID] = [:]
     private(set) var loadingRequests: Set<String> = []
+    private var addingSeasonEpisodes: Set<String> = []
     private var startup: Task<Void, Never>?
     private var listener: Task<Void, Never>?
     private var subtitleTasks: [UUID: Task<Void, Never>] = [:]
@@ -226,21 +227,48 @@ public final class DownloadManager {
             }
         }
     }
+    /// A download Settings sends to another app: the best stream at Download Quality that `player` can fetch itself, and the link to it.
+    /// nil, with the reason shown, when there is none. It shows as loading wherever a download in Blusion would.
+    func handoffStream(for request: StreamRequest, to player: ExternalPlayer) async -> (stream: RankedStream, url: URL)? {
+        guard loadingRequests.insert(request.identity).inserted else { return nil }
+        defer { loadingRequests.remove(request.identity) }
+        let saved = await settings.load()
+        var config = saved.policy(fallbackEngineLinked: fallback, decodesAV1InHardware: hardwareAV1)
+        // Routed as that app would take them, so a stream only it can play still counts.
+        switch player {
+        case .infuse: config.playerPreference = .infuse
+        }
+        config.installedPlayers = [player]
+        let fetched = await streams.fetch(request)
+        var listing = StreamListing(asking: fetched.asked, config: config)
+        for await response in fetched.responses { listing.apply(response) }
+        guard let stream = DownloadEligibility.preferredStream(in: listing.items, handingTo: player, duration: request.expectedDuration,
+                                                               settings: saved, config: config),
+              let url = DownloadEligibility.handoffURL(for: stream, to: player, config: config) else {
+            errorMessage = "No downloadable streams"; return nil
+        }
+        return (stream, url)
+    }
     /// Title/episode actions resolve eligible streams with the same built-in policy as stream cards.
     func enqueueBest(_ request: StreamRequest) async {
         guard loadingRequests.insert(request.identity).inserted else { return }
         defer { loadingRequests.remove(request.identity) }
+        guard let choice = await preferredStream(for: request) else {
+            errorMessage = "No downloadable streams"; return
+        }
+        await enqueue(choice, request: request)
+    }
+
+    private func preferredStream(for request: StreamRequest) async -> RankedStream? {
         let config = await configuration()
         let fetched = await streams.fetch(request)
         var listing = StreamListing(asking: fetched.asked, config: config)
         for await response in fetched.responses { listing.apply(response) }
         for await result in streams.sniff(listing.sniffTargets) { listing.setContainer(result.container, forKey: result.key) }
-        guard let choice = DownloadEligibility.preferredStream(in: listing.items, duration: request.expectedDuration,
-                                                              settings: await settings.load(), config: config) else {
-            errorMessage = "No downloadable streams"; return
-        }
-        await enqueue(choice, request: request)
+        return DownloadEligibility.preferredStream(in: listing.items, duration: request.expectedDuration,
+                                                   settings: await settings.load(), config: config)
     }
+
     func pause(_ id: UUID) async {
         guard let i = index(id), items[i].state != .complete, pausing.insert(id).inserted else { return }
         defer {
@@ -710,5 +738,58 @@ public final class DownloadManager {
         }.joined(separator: " ")
     }
     func clearError() { errorMessage = nil }
+}
+
+extension DownloadManager {
+    enum SeasonDownloadState { case unavailable, ready, downloading, complete }
+
+    func seasonDownloadState(for episodes: Set<String>) -> SeasonDownloadState {
+        guard !episodes.isEmpty else { return .unavailable }
+        if !addingSeasonEpisodes.isDisjoint(with: episodes) { return .downloading }
+        var missing = episodes.subtracting(loadingRequests)
+        var unfinished = episodes
+        for item in items where item.pendingDeletion != true {
+            switch item.state {
+            case .complete:
+                unfinished.remove(item.request.identity)
+                missing.remove(item.request.identity)
+            case .queued, .downloading:
+                missing.remove(item.request.identity)
+            case .paused, .failed:
+                break
+            }
+        }
+        if unfinished.isEmpty { return .complete }
+        return missing.isEmpty ? .downloading : .ready
+    }
+
+    /// Resolve one episode at a time in playback order. The regular queue controls concurrent file transfers.
+    func enqueueSeason(_ requests: [StreamRequest]) async {
+        let episodes = Set(requests.map(\.identity))
+        guard !episodes.isEmpty, addingSeasonEpisodes.isDisjoint(with: episodes) else { return }
+        addingSeasonEpisodes.formUnion(episodes)
+        defer { addingSeasonEpisodes.subtract(episodes) }
+        await start()
+        var remaining = episodes
+        var unavailable = 0
+        for request in requests where remaining.remove(request.identity) != nil {
+            guard !Task.isCancelled else { return }
+            let existing = items.filter { $0.pendingDeletion != true && $0.request.identity == request.identity }
+            if let item = existing.first {
+                if existing.allSatisfy({ $0.state == .paused || $0.state == .failed }) { await resume(item.id) }
+                continue
+            }
+            guard loadingRequests.insert(request.identity).inserted else { continue }
+            defer { loadingRequests.remove(request.identity) }
+            let choice = await preferredStream(for: request)
+            // A stream chosen by hand while the addons answered already covers this episode.
+            guard item(for: request) == nil else { continue }
+            guard let choice else { unavailable += 1; continue }
+            await enqueue(choice, request: request)
+        }
+        if unavailable > 0 {
+            errorMessage = "No downloadable streams for \(unavailable) \(unavailable == 1 ? "episode" : "episodes")"
+        }
+    }
 }
 #endif

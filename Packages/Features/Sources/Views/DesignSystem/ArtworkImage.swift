@@ -57,6 +57,8 @@ struct ArtworkImage: View {
     let imageAlignment: Alignment
     /// Keeps a sharp 16:9 top image and continues a lower band of it down the frame, blurring progressively towards the bottom.
     let extendsArtworkDownward: Bool
+    /// When a wide result only has an upright poster, keep its whole cover visible.
+    let fitsPortraitPosters: Bool
     /// True for a stand-in: a picture of `url` that is decoded at another size is shown as it is, so one the user has just seen is there
     /// in the first frame and nothing is loaded for it.
     let acceptsAnyCachedSize: Bool
@@ -87,7 +89,7 @@ struct ArtworkImage: View {
     init(url: URL?, title: String = "", maxPixelSize: CGFloat? = 600, contentMode: ContentMode = .fill,
          placeholderURL: URL? = nil, placeholderBlur: CGFloat = 1, fallbackURL: URL? = nil, imageAlignment: Alignment = .center,
          acceptsAnyCachedSize: Bool = false, usesFallback: Binding<Bool>? = nil, keepsPictureOnShow: Bool = false,
-         extendsArtworkDownward: Bool = false) {
+         extendsArtworkDownward: Bool = false, fitsPortraitPosters: Bool = false) {
         self.url = url
         self.title = title
         self.maxPixelSize = maxPixelSize
@@ -97,6 +99,7 @@ struct ArtworkImage: View {
         self.fallbackURL = fallbackURL
         self.imageAlignment = imageAlignment
         self.extendsArtworkDownward = extendsArtworkDownward
+        self.fitsPortraitPosters = fitsPortraitPosters
         self.acceptsAnyCachedSize = acceptsAnyCachedSize
         self.usesFallback = usesFallback
         self.keepsPictureOnShow = keepsPictureOnShow
@@ -182,6 +185,17 @@ struct ArtworkImage: View {
     private func picture(_ image: UIImage) -> some View {
         if extendsArtworkDownward {
             ExtendedArtwork(image: image)
+        } else if fitsPortraitPosters && image.size.height > image.size.width {
+            Color.clear
+                .overlay {
+                    Image(uiImage: image).resizable().scaledToFill()
+                }
+                .clipped()
+                .blur(radius: Theme.Spacing.l, opaque: true)
+                .opacity(0.55)
+                .overlay {
+                    Image(uiImage: image).resizable().scaledToFit()
+                }
         } else {
             Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
         }
@@ -191,7 +205,11 @@ struct ArtworkImage: View {
     private var placeholder: some View {
         ZStack {
             if contentMode == .fit { appearance.pageBackground } else { Theme.placeholder }
-            if !title.isEmpty && (url == nil || hasFinishedLoading) {
+            if fitsPortraitPosters && image == nil && (url == nil || hasFinishedLoading) {
+                Image(systemName: "film")
+                    .appFont(.shelfTitle)
+                    .foregroundStyle(.tertiary)
+            } else if !title.isEmpty && (url == nil || hasFinishedLoading) {
                 Text(title)
                     .appFont(.caption)
                     .foregroundStyle(.secondary)

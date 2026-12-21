@@ -7,6 +7,8 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         public static let downloadsAllowCellular = "settings.downloadsAllowCellular"
         public static let downloadsDeleteWhenWatched = "settings.downloadsDeleteWhenWatched"
         public static let downloadQuality = "settings.downloadQuality"
+        public static let downloadApp = "settings.downloadApp"
+        public static let episodeDownloadApp = "settings.episodeDownloadApp"
         public static let preferredResolution = "settings.preferredResolution"
         public static let dataSaver = "settings.dataSaver"
         public static let ultraSaver = "settings.ultraSaver"
@@ -92,6 +94,12 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         if let quality = defaults.string(forKey: Keys.downloadQuality).flatMap(PlayQuality.init(rawValue:)) {
             result.downloadQuality = quality
         }
+        if let app = defaults.string(forKey: Keys.downloadApp).flatMap(DownloadApp.init(rawValue:)) {
+            result.downloadApp = app
+        }
+        if let app = defaults.string(forKey: Keys.episodeDownloadApp).flatMap(DownloadApp.init(rawValue:)) {
+            result.episodeDownloadApp = app
+        }
         return result
     }
 
@@ -101,6 +109,8 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         defaults.set(settings.ultraSaver, forKey: Keys.ultraSaver)
         defaults.set(settings.downloadsDeleteWhenWatched, forKey: Keys.downloadsDeleteWhenWatched)
         defaults.set(settings.downloadQuality.rawValue, forKey: Keys.downloadQuality)
+        defaults.set(settings.downloadApp.rawValue, forKey: Keys.downloadApp)
+        defaults.set(settings.episodeDownloadApp.rawValue, forKey: Keys.episodeDownloadApp)
         if let resolution = settings.preferredResolution, resolution > 0 {
             defaults.set(resolution, forKey: Keys.preferredResolution)
         } else {

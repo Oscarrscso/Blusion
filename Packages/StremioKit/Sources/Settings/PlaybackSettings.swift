@@ -31,10 +31,35 @@ public enum DataSaverLevel: String, Sendable, Equatable, CaseIterable, Identifia
     }
 }
 
+/// The app a download goes to (Settings → Downloads): Blusion keeps the file itself, Infuse downloads it into its own library.
+public enum DownloadApp: String, Sendable, Equatable, Codable, CaseIterable, Identifiable {
+    case blusion, infuse
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .blusion: "Blusion"
+        case .infuse: "Infuse"
+        }
+    }
+
+    /// The player app the download is handed to, or nil when Blusion downloads it.
+    public var externalPlayer: ExternalPlayer? {
+        switch self {
+        case .blusion: return nil
+        case .infuse: return .infuse
+        }
+    }
+}
+
 public struct PlaybackSettings: Sendable, Equatable, Codable {
     public var downloadsAllowCellular: Bool = false
     public var downloadsDeleteWhenWatched: Bool = false
     public var downloadQuality: PlayQuality = .dataSaver
+    /// The app that downloads movies and everything else, and the app that downloads episodes.
+    public var downloadApp: DownloadApp = .blusion
+    public var episodeDownloadApp: DownloadApp = .blusion
     /// Preferred vertical resolution (e.g. 1080). nil = best available.
     public var preferredResolution: Int?
     /// Data Saver: automatic choices keep to 1080p or below and prefer efficient encodes to REMUXes and outsized files. Off by default.
@@ -138,6 +163,12 @@ public struct PlaybackSettings: Sendable, Equatable, Codable {
     /// Download quality is independent of the resolution and saver switches for streaming.
     public var downloadRankingPreferences: RankingPreferences {
         rankingPreferences(for: downloadQuality, preferredResolution: nil)
+    }
+
+    /// The app a download of `request` goes to: an episode follows `episodeDownloadApp`, anything else `downloadApp`. An episode is what
+    /// Downloads groups under its show.
+    public func downloadApp(for request: StreamRequest) -> DownloadApp {
+        request.type == "series" || request.episode != nil || request.seriesName != nil ? episodeDownloadApp : downloadApp
     }
 
     private func rankingPreferences(for quality: PlayQuality?, preferredResolution: Int?) -> RankingPreferences {

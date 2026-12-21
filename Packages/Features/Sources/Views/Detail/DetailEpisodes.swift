@@ -18,6 +18,8 @@ struct DetailEpisodes: View {
     let playAtQuality: (StreamRequest, PlayQuality) -> Void
     let showStreamSelector: (StreamRequest) -> Void
     let playWithInfuse: (StreamRequest) -> Void
+    /// Download in an episode's menu: the page sends it to Blusion or Infuse, as Settings → Downloads says.
+    let startDownload: (StreamRequest) -> Void
     /// The request whose streams are loading, from Play, Shuffle or an episode. Shuffle and that episode's card take no taps then; any
     /// other episode's card loads its own streams in their place.
     var loadingRequest: StreamRequest?
@@ -41,7 +43,7 @@ struct DetailEpisodes: View {
     /// The height of the season picker and of the episode-width toggle, so the two sit level on one line.
     private static let secondaryControlHeight: CGFloat = 32
 
-    /// The round glass beside the season picker, fixed to the picker's height and drawn as the round actions beside Play are, so all three
+    /// The round glass beside the season picker, fixed to the picker's height and drawn as the round actions beside Play are, so all controls
     /// stand exactly level. The system's own glass button sizes itself from its symbol: a point taller than the picker on iPhone, a third
     /// shorter on Mac, where it also lights only its symbol on hover.
     private struct SeasonRowCircle: ViewModifier {
@@ -57,13 +59,15 @@ struct DetailEpisodes: View {
 
     var body: some View {
         let width = episodeWidth(pageWidth: pageWidth)
+        let controlSpace = pageWidth - contentMargin * 2 - width / 2 - 3 * Self.secondaryControlHeight
         let initialEpisode = model.episodes.first { $0.id == model.nextUp?.id }
             ?? model.episodes.first
         let showsShelf = model.isLoading || !model.episodes.isEmpty
         // The season row stands as far above the episodes as the Cast heading does above its photos.
         return VStack(alignment: .leading, spacing: metrics.headerSpacing) {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: min(Theme.Spacing.m, max(0, controlSpace / 4))) {
                 seasonMenu
+                seasonDownloadButton
                 shuffleButton
                 shuffleNextArea
                 episodeWidthToggle
@@ -178,6 +182,37 @@ struct DetailEpisodes: View {
         .accessibilityIdentifier("detail.seasonPicker")
     }
 
+    private var seasonDownloadButton: some View {
+        let state = model.seasonDownloadState
+        let season = model.selectedSeason == 0 ? "Specials" : "Season \(model.selectedSeason ?? 1)"
+        let title = switch state {
+        case .unavailable, .ready: "Download \(season)"
+        case .downloading: "Downloading \(season)"
+        case .complete: "\(season) Downloaded"
+        }
+        return Button {
+            guard !SwipeRecord.latest.isSwipe(at: ContinuousClock.now) else { return }
+            Haptics.play(.buttons)
+            model.downloadSeason()
+        } label: {
+            if state == .downloading {
+                Spinner().controlSize(.small)
+            } else {
+                Image(systemName: state == .complete ? "checkmark" : "arrow.down")
+                    .font(Theme.Typography.mediumStrong)
+                    .foregroundStyle(Theme.faintText)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .modifier(SeasonRowCircle())
+        .disabled(state != .ready)
+        .opacity(state == .unavailable ? 0.4 : 1)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityHint(state == .ready ? "Downloads all aired episodes in this season" : "")
+        .accessibilityIdentifier("detail.downloadSeason")
+    }
+
     /// The space between Shuffle and the width toggle. With an episode picked, a tap there names the episode Shuffle plays next, very
     /// small after a dash, and another tap hides it again. Without one it is only space.
     @ViewBuilder
@@ -211,7 +246,7 @@ struct DetailEpisodes: View {
         }
     }
 
-    /// Shuffle, beside the season picker: a random episode that has aired, whose streams show as Play's do. While they load, a thin
+    /// Shuffle picks a random episode that has aired, whose streams show as Play's do. While they load, a thin
     /// spinner takes the place of its symbol, at the same size. It is dimmed while there is nothing to pick, and takes no taps while any
     /// streams are loading. Only shown for a series, as this whole list is.
     private var shuffleButton: some View {
@@ -349,7 +384,7 @@ struct DetailEpisodes: View {
                                       attributes: download == nil ? [] : .destructive) { _ in
             Task { @MainActor in
                 Haptics.play(.buttons)
-                if let download { await model.downloadManager?.delete(download.id) } else { await model.download(request) }
+                if let download { await model.downloadManager?.delete(download.id) } else { startDownload(request) }
             }
         }
         let imdbMode: UIImage.RenderingMode = ratings?.showsColouredLogos == true ? .alwaysOriginal : .alwaysTemplate

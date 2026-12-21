@@ -85,6 +85,7 @@ struct BufferedArtwork: ViewModifier {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutMetrics) private var metrics
     @Environment(\.isLandscape) private var isLandscape
+    @Environment(\.showsSearchCaptions) private var showsSearchCaptions
 
     private func usesHeroArtwork(_ shelf: ArtworkShelf) -> Bool {
         ((shelf.heroOverride ?? heroPosterOverride) ?? usesHeroPosters) && shelf.aspect == .poster
@@ -101,7 +102,7 @@ struct BufferedArtwork: ViewModifier {
                                           isLandscape: isLandscape, displayScale: displayScale, usesBetterPosters: shelf.usesBetterPosters,
                                           usesHeroPosters: usesHeroArtwork(shelf),
                                           heroArtwork: heroArtworkByID[item.identity] ?? ratingsStore?.cachedHeroArtwork(for: item),
-                                          heroArtworkChecked: checkedHeroIDs.contains(item.identity))
+                                          heroArtworkChecked: checkedHeroIDs.contains(item.identity), showsSearchCaptions: showsSearchCaptions)
             }
         }
     }

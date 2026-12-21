@@ -227,6 +227,7 @@ struct RatingsSettingsPage: View {
     let model: SettingsViewModel
     let services: AppServices
     @State private var datasetStatus: IMDbDatasetStatus?
+    @AppStorage(ReviewSummaryModel.defaultsKey) private var summaryModel = ReviewSummaryModel.apple
 
     private var used: Int { model.omdbRequestsToday }
     private var limit: Int { SettingsViewModel.omdbDailyLimit }
@@ -271,6 +272,12 @@ struct RatingsSettingsPage: View {
             } footer: {
                 // IMDb's credit and terms, which its non-commercial datasets require.
                 Text("\(IMDbAttribution.notice) \(IMDbAttribution.terms)")
+            }
+            SettingsSection("Review Summaries") {
+                Picker("Model", selection: $summaryModel) {
+                    ForEach(ReviewSummaryModel.allCases) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("settings.reviewSummaryModel")
             }
         }
         .scrollIndicators(.visible, axes: .vertical)

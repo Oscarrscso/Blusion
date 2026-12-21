@@ -6,6 +6,9 @@ import UIKit
 struct SearchView: View {
     @State private var model: SearchViewModel
     @State private var isSearchPresented = false
+    #if targetEnvironment(macCatalyst)
+    @State private var showsFilters = false
+    #endif
     @FocusState private var isSearchFocused: Bool
     @Environment(AppRouter.self) private var router
     @Environment(\.layoutMetrics) private var metrics
@@ -63,7 +66,7 @@ struct SearchView: View {
 
     private var topControlsSpacing: CGFloat {
         #if targetEnvironment(macCatalyst)
-        metrics.cardSpacing
+        max(Theme.Spacing.s, metrics.controlSpacing)
         #else
         Theme.Spacing.m
         #endif
@@ -73,20 +76,16 @@ struct SearchView: View {
         @Bindable var model = model
         return ScrollViewReader { proxy in
             ScrollView {
-                // Spaced as Discover is: the row above the filters stands where Discover's title does, and the filters and grid follow
-                // at the filter bar's own gaps.
                 LazyVStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: topControlsSpacing) {
                         #if targetEnvironment(macCatalyst)
-                        TextField("Shows, Movies, and More", text: $model.query)
-                            .textFieldStyle(.roundedBorder)
-                            .focused($isSearchFocused)
-                            .submitLabel(.search)
-                            .onSubmit { Task { await model.submit() } }
-                            .padding(.horizontal, metrics.gridPageMargin)
-                        #endif
+                        MacSearchControls(model: model, isFocused: $isSearchFocused, showsFilters: $showsFilters)
+                            .navigationAlignedWidth(margin: metrics.gridPageMargin)
+                            .padding(.top, Theme.Spacing.xs)
+                        #else
                         PickControls(model: model) { isSearchFocused = false }
                             .padding(.horizontal, metrics.gridPageMargin)
+                        #endif
                         if model.isOffline {
                             OfflineBanner()
                         }
@@ -257,11 +256,26 @@ struct SearchView: View {
         model.phase == .searching || model.aiPhase == .searching || model.isResolvingGenres
     }
 
-    /// The scope selector and the menus in Discover's filter bar, then the grid at the bar's own gap, as on Discover.
+    /// Keep the scope selector visible when the Mac's filter menus are folded away.
     private var results: some View {
         VStack(alignment: .leading, spacing: 0) {
+            #if targetEnvironment(macCatalyst)
+            SearchRefinements(model: model, showsMenus: showsFilters && model.scope != .people)
+                .padding(.bottom, Theme.Spacing.s)
+                .onChange(of: model.chips.isEmpty) { _, empty in
+                    if !empty { showsFilters = true }
+                }
+            #else
             SearchRefinements(model: model)
+            #endif
             VStack(alignment: .leading, spacing: metrics.shelfSpacing) { resultsContent }
+                #if targetEnvironment(macCatalyst)
+                .environment(\.showsSearchCaptions, true)
+                .transformEnvironment(\.layoutMetrics) { layout in
+                    layout.pageMargin = max(MacPageNavigation.inset, layout.gridPageMargin)
+                    layout.cardSpacing += Theme.Spacing.xs
+                }
+                #endif
         }
     }
 
@@ -342,4 +356,76 @@ struct SearchView: View {
     }
 
 }
+
+#if targetEnvironment(macCatalyst)
+/// The field and its actions share the navigation and scope selector's column, even in a full-screen window.
+struct MacSearchControls: View {
+    @Bindable var model: SearchViewModel
+    let isFocused: FocusState<Bool>.Binding
+    @Binding var showsFilters: Bool
+    @Environment(\.layoutMetrics) private var metrics
+
+    var body: some View {
+        let shape = ScaledCapsule(scale: metrics.cornerScale(for: .filters))
+        HStack(spacing: max(Theme.Spacing.s, metrics.controlSpacing)) {
+            HStack(spacing: Theme.Spacing.s) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Shows, Movies, and More", text: $model.query)
+                    .textFieldStyle(.plain)
+                    .focused(isFocused)
+                    .submitLabel(.search)
+                    .onSubmit { Task { await model.submit() } }
+                    .accessibilityIdentifier("search.field")
+                if model.isUsingAI {
+                    Spinner().controlSize(.mini)
+                        .accessibilityLabel("AI searching")
+                        .accessibilityIdentifier("search.ai.active")
+                }
+                if !model.query.isEmpty {
+                    Button {
+                        Haptics.play(.buttons)
+                        model.query = ""
+                        isFocused.wrappedValue = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.hoverPlain)
+                    .accessibilityLabel("Clear search")
+                    .accessibilityIdentifier("search.clear")
+                }
+            }
+            .appFont(.medium)
+            .padding(.horizontal, Theme.Spacing.m)
+            .frame(maxWidth: .infinity, minHeight: BrowseFilterBar<EmptyView>.menuHeight)
+            .background(Theme.surface, in: shape)
+            .overlay {
+                shape.strokeBorder(isFocused.wrappedValue ? Color.accentColor.opacity(0.65) : Theme.separator, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            PickControls(model: model) { isFocused.wrappedValue = false }
+                .fixedSize(horizontal: true, vertical: false)
+            if !model.term.isEmpty && model.scope != .people {
+                let active = model.filter.isActive || model.filter.sort != .relevance
+                let label = showsFilters ? "Hide filters and sort" : "Show filters and sort"
+                Button {
+                    Haptics.play(.buttons)
+                    withAnimation(Theme.Motion.quick) { showsFilters.toggle() }
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .appFont(.mediumStrong)
+                        .foregroundStyle(showsFilters || active ? Color.accentColor : .primary)
+                }
+                .buttonStyle(FixedGlassButtonStyle(size: BrowseFilterBar<EmptyView>.menuHeight))
+                .help(label)
+                .accessibilityLabel(label)
+                .accessibilityValue(active ? "Filters active" : "")
+                .accessibilityIdentifier("search.toggleFilters")
+            }
+        }
+    }
+}
+#endif
 #endif

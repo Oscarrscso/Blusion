@@ -27,6 +27,8 @@ struct EditorialTitleHero: View {
     let playWithInfuse: (StreamRequest) -> Void
     /// Highest Quality or Data Saver from Play's hold menu: the best stream at that quality starts.
     let playAtQuality: (StreamRequest, PlayQuality) -> Void
+    /// Download in Play's hold menu: the page sends it to Blusion or Infuse, as Settings → Downloads says.
+    let startDownload: (StreamRequest) -> Void
     let back: () -> Void
     @Environment(TitleActions.self) private var titleActions
     @Environment(PosterRatingsStore.self) private var ratingsStore: PosterRatingsStore?
@@ -216,7 +218,8 @@ struct EditorialTitleHero: View {
         }
     }
 
-    /// A white circle with a black arrow, as the mockup's. It spins while the streams load; a hold offers Infuse and the stream selector.
+    /// A white circle with a black arrow, as the mockup's. It spins while the streams load; a hold offers Infuse, the stream selector, the
+    /// qualities and Download.
     @ViewBuilder
     private var playButton: some View {
         if let request = model.primaryRequest {
@@ -250,6 +253,13 @@ struct EditorialTitleHero: View {
                     showStreamSelector(request)
                 }
                 PlayQualityMenuItems(disc: bestDisc) { playAtQuality(request, $0) }
+                if model.downloadManager?.item(for: request) == nil {
+                    Divider()
+                    Button("Download", systemImage: "arrow.down.circle") {
+                        Haptics.play(.buttons)
+                        startDownload(request)
+                    }
+                }
             }
             .task(id: "\(model.detail.preview.identity)|\(isLoadingStreams)") {
                 bestDisc = await ratingsStore?.knownBestDisc(for: model.detail.preview)

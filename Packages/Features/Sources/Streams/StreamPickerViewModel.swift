@@ -490,8 +490,8 @@ final class StreamPickerViewModel {
         let token = UUID().uuidString
         let link = ExternalPlaybackRequest(streamURL: streamURL,
                                            position: Self.wholeSeconds(ProgressRecorder.resumePosition(for: saved)),
-                                           filename: fileName(for: item, streamURL: streamURL),
-                                           subtitleURL: subtitleURL(for: item),
+                                           filename: Self.fileName(for: item, request: request, streamURL: streamURL),
+                                           subtitleURL: Self.subtitleURL(for: item, language: settings.subtitleLanguage),
                                            successCallback: ExternalPlayerCallback.successURL(token: token),
                                            errorCallback: ExternalPlayerCallback.errorURL(token: token))
         guard let url = player.playURL(for: link) else { return nil }
@@ -519,12 +519,23 @@ final class StreamPickerViewModel {
         guard !Task.isCancelled, let player = savingPlayer(for: item),
               let streamURL = PlaybackPolicy.playbackURL(for: item.stream, config: listing.config),
               player.canPlay(streamURL: streamURL, headers: item.stream.behaviorHints.proxyHeaders?.request ?? [:]) else { return nil }
-        let token = UUID().uuidString
-        guard let url = player.saveURL(for: ExternalPlaybackRequest(streamURL: streamURL, filename: fileName(for: item, streamURL: streamURL),
-            subtitleURL: subtitleURL(for: item), successCallback: download ? nil : ExternalPlayerCallback.successURL(token: token),
-            errorCallback: ExternalPlayerCallback.errorURL(token: token)), download: download) else { return nil }
-        await services.handoffs.save(PlaybackHandoff(id: token, request: request, player: player, action: download ? .download : .save))
+        guard let url = await Self.saveLink(for: item, from: streamURL, request: request, player: player,
+                                            subtitleLanguage: settings.subtitleLanguage, download: download,
+                                            handoffs: services.handoffs) else { return nil }
         guard !Task.isCancelled else { await discardHandoff(for: url); return nil }
+        return url
+    }
+
+    /// The link that saves `item` to `player`'s library from `streamURL`, downloading it there with `download`, and the hand-off it
+    /// records for the app's callback. A download from the title page or an episode's menu, when Settings sends it to the app, uses it too.
+    static func saveLink(for item: RankedStream, from streamURL: URL, request: StreamRequest, player: ExternalPlayer,
+                         subtitleLanguage: String?, download: Bool, handoffs: any HandoffStore) async -> URL? {
+        let token = UUID().uuidString
+        guard let url = player.saveURL(for: ExternalPlaybackRequest(streamURL: streamURL,
+            filename: fileName(for: item, request: request, streamURL: streamURL),
+            subtitleURL: subtitleURL(for: item, language: subtitleLanguage), successCallback: download ? nil : ExternalPlayerCallback.successURL(token: token),
+            errorCallback: ExternalPlayerCallback.errorURL(token: token)), download: download) else { return nil }
+        await handoffs.save(PlaybackHandoff(id: token, request: request, player: player, action: download ? .download : .save))
         return url
     }
 
@@ -608,14 +619,14 @@ final class StreamPickerViewModel {
     }
 
     /// The name Infuse gets: the series for an episode, the title for a movie, with the extension the file has.
-    private func fileName(for item: RankedStream, streamURL: URL) -> String {
+    private static func fileName(for item: RankedStream, request: StreamRequest, streamURL: URL) -> String {
         ExternalPlayerCallback.filename(title: request.seriesName ?? request.title, year: request.year, season: request.season,
                                         episode: request.episode, fileExtension: fileExtension(for: item, streamURL: streamURL))
     }
 
     /// The file's extension, taken from the first of these that is a video extension: the addon's filename hint, the stream's path, the container
     /// Blusion knows. nil when none of them says (the name then defaults to mp4).
-    private func fileExtension(for item: RankedStream, streamURL: URL) -> String? {
+    private static func fileExtension(for item: RankedStream, streamURL: URL) -> String? {
         let hint = item.stream.behaviorHints.filename
         if let hint, let ext = Self.videoExtension(of: (hint as NSString).pathExtension) { return ext }
         if let ext = Self.videoExtension(of: streamURL.pathExtension) { return ext }
@@ -628,8 +639,8 @@ final class StreamPickerViewModel {
     }
 
     /// The stream's own subtitle in the user's language, when the settings name one and the stream offers it.
-    private func subtitleURL(for item: RankedStream) -> URL? {
-        guard let language = settings.subtitleLanguage, !language.isEmpty else { return nil }
+    private static func subtitleURL(for item: RankedStream, language: String?) -> URL? {
+        guard let language, !language.isEmpty else { return nil }
         return item.stream.subtitles.first { LanguageCodes.matches($0.lang, preferred: language) }?.url
     }
 }

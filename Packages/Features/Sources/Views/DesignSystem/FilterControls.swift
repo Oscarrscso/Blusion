@@ -103,6 +103,8 @@ struct BrowseFilterBar<Menus: View>: View {
     var heading: Text?
     /// Mac only: a mark before the heading, such as a streaming service's logo.
     var headingMark: AnyView?
+    /// Mac Search can fold away the menus while keeping the scope selector and applied filters in view.
+    var showsMenus = true
     @ViewBuilder let menus: Menus
     @Environment(\.layoutMetrics) private var metrics
 
@@ -126,8 +128,10 @@ struct BrowseFilterBar<Menus: View>: View {
             }
             #if targetEnvironment(macCatalyst)
             // As wide as the type selector above it, so the heading starts under "All" and the menus end under the selector's trailing edge.
-            macRow
-                .navigationAlignedWidth(margin: metrics.gridPageMargin)
+            if showsMenus {
+                macRow
+                    .navigationAlignedWidth(margin: metrics.gridPageMargin)
+            }
             #else
             GlassEffectContainer(spacing: metrics.cardSpacing) {
                 ViewThatFits(in: .horizontal) {

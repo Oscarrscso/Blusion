@@ -173,7 +173,8 @@ struct DetailView: View {
                                           showsMetaLine: false, play: { showStreams($0, from: .play) },
                                            showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
                                            playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
-                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) })
+                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
+                                           startDownload: { download($0) })
                         } trailer: { width in
                             DetailTrailerPanel(model: model, width: width, playerIsCovered: playerIsCovered)
                         } synopsis: {
@@ -199,7 +200,8 @@ struct DetailView: View {
                                           play: { showStreams($0, from: .play) },
                                            showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
                                            playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
-                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) })
+                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
+                                           startDownload: { download($0) })
                         } trailer: {
                             DetailTrailerPanel(model: model, width: trailerWidth(in: geometry.size), playerIsCovered: playerIsCovered)
                         } synopsis: {
@@ -265,6 +267,7 @@ struct DetailView: View {
                                                                playAtQuality: { showStreams($0, from: .episode, mode: .quality($1)) },
                                                                showStreamSelector: { showStreams($0, from: .episode, mode: .streamSelector) },
                                                                playWithInfuse: { showStreams($0, from: .episode, mode: .infuse) },
+                                                               startDownload: { download($0) },
                                                                loadingRequest: streams.loadingRequest, loadingTrigger: loadingTrigger,
                                                                unavailableStreams: unavailableStreams)
                                             }
@@ -623,6 +626,27 @@ struct DetailView: View {
         }
     }
 
+    /// Download, beside Play and in an episode's menu. Settings → Downloads says where it goes: Blusion queues the best stream at Download
+    /// Quality, and Infuse is handed that stream to download into its own library.
+    private func download(_ request: StreamRequest) {
+        Task { @MainActor in
+            guard let player = await model.downloadPlayer(for: request) else {
+                await model.download(request)
+                return
+            }
+            guard let scheme = URL(string: "\(player.scheme)://"), UIApplication.shared.canOpenURL(scheme) else {
+                showsMissingInfuse = true
+                return
+            }
+            guard let link = await model.downloadLink(for: request, in: player) else { return }
+            openURL(link) { accepted in
+                guard !accepted else { return }
+                Task { await model.discardHandoff(for: link) }
+                showsMissingInfuse = true
+            }
+        }
+    }
+
     /// A series' episodes either side of the picker's, for its switcher. A step loads that episode's streams in place, as its card would,
     /// and the season list follows it, so closing the streams shows that episode's season. Nil for a film.
     private func episodeSwitcher(for request: StreamRequest) -> EpisodeSwitcher? {
@@ -671,6 +695,7 @@ struct DetailView: View {
                            showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
                            playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
                            playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
+                           startDownload: { download($0) },
                            back: { router.goBackOnTab() })
         if !showsStreams && model.trailer.showsPanel {
             DetailTrailerPanel(model: model, width: trailerWidth(in: size), playerIsCovered: playerIsCovered)

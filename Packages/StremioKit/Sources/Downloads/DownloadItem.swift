@@ -64,11 +64,23 @@ public enum DownloadEligibility {
     /// One-tap downloads use Download Quality. A stream chosen by hand bypasses this ranking.
     public static func preferredStream(in items: [RankedStream], duration: TimeInterval?, settings: PlaybackSettings,
                                        config: PolicyConfiguration) -> RankedStream? {
+        preferredStream(in: items, duration: duration, settings: settings, where: { container(for: $0, config: config) != nil })
+    }
+
+    /// The same choice for a download handed to `player`, among the streams it can fetch itself. The app plays formats Blusion does not,
+    /// so the stream need not play here.
+    public static func preferredStream(in items: [RankedStream], handingTo player: ExternalPlayer, duration: TimeInterval?,
+                                       settings: PlaybackSettings, config: PolicyConfiguration) -> RankedStream? {
+        preferredStream(in: items, duration: duration, settings: settings, where: { handoffURL(for: $0, to: player, config: config) != nil })
+    }
+
+    private static func preferredStream(in items: [RankedStream], duration: TimeInterval?, settings: PlaybackSettings,
+                                        where isEligible: (RankedStream) -> Bool) -> RankedStream? {
         let preferences = settings.downloadRankingPreferences
         var fallback: RankedStream?
         for candidate in AutoStreamRanking.ranked(items, duration: duration, preferences: preferences) {
             let item = candidate.item
-            guard container(for: item, config: config) != nil else { continue }
+            guard isEligible(item) else { continue }
             guard let target = preferences.preferredResolution else { return item }
             // Ranking uses distance, so 1440p can otherwise beat 720p when there is no 1080p file.
             if !item.quality.hasConflictingResolution, let resolution = item.quality.resolution, resolution <= target { return item }
@@ -78,18 +90,33 @@ public enum DownloadEligibility {
     }
 
     public static func container(for item: RankedStream, config: PolicyConfiguration) -> MediaContainer? {
-        guard case .direct(let url) = item.stream.source, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-        let host = url.host?.lowercased() ?? ""
-        guard !["youtube.com", "youtu.be", "googlevideo.com"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
-        let excluded = ["zip", "rar", "7z", "nzb", "gz", "tar", "m3u8", "m3u"]
-        let extensions = [url.pathExtension.lowercased(), ((item.stream.behaviorHints.filename ?? "") as NSString).pathExtension.lowercased()]
-        guard !extensions.contains(where: excluded.contains),
+        guard case .direct(let url) = item.stream.source, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              isVideoFile(url, of: item),
               let container = item.container ?? ContainerSniffer.container(url: url, filename: item.stream.behaviorHints.filename),
               container != .hls else { return nil }
         var policy = config
         policy.playerPreference = .builtIn
         guard PlaybackPolicy.route(for: item.stream, container: container, quality: item.quality, config: policy).isPlayable else { return nil }
         return container
+    }
+
+    /// The link `player` downloads `item` from: one it fetches itself, without Blusion's request headers, to a video file. nil when the app
+    /// cannot take the stream.
+    public static func handoffURL(for item: RankedStream, to player: ExternalPlayer, config: PolicyConfiguration) -> URL? {
+        guard let url = PlaybackPolicy.playbackURL(for: item.stream, config: config),
+              player.canPlay(streamURL: url, headers: item.stream.behaviorHints.proxyHeaders?.request ?? [:]),
+              isVideoFile(url, of: item),
+              (item.container ?? ContainerSniffer.container(url: url, filename: item.stream.behaviorHints.filename)) != .hls else { return nil }
+        return url
+    }
+
+    /// Not YouTube, a playlist or an archive.
+    private static func isVideoFile(_ url: URL, of item: RankedStream) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        guard !["youtube.com", "youtu.be", "googlevideo.com"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return false }
+        let excluded = ["zip", "rar", "7z", "nzb", "gz", "tar", "m3u8", "m3u"]
+        let extensions = [url.pathExtension.lowercased(), ((item.stream.behaviorHints.filename ?? "") as NSString).pathExtension.lowercased()]
+        return !extensions.contains(where: excluded.contains)
     }
     public static func fileExtension(_ container: MediaContainer) -> String {
         switch container {

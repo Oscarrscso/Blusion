@@ -10,7 +10,7 @@ enum SettingsBackup {
         "playerPreference", "autoPlayBestStream", "continueWatchingRefreshSeconds", "matchesEpisodeWidthToText",
         "autoPickWait", "autoPickSource",
     ]
-    private static let downloadKeys = ["downloadsAllowCellular", "downloadsDeleteWhenWatched", "downloadQuality"]
+    private static let downloadKeys = ["downloadsAllowCellular", "downloadsDeleteWhenWatched", "downloadQuality", "downloadApp", "episodeDownloadApp"]
     private static let generalDefaults: [String: Any] = [
         LazyLoadLookahead.defaultsKey: LazyLoadLookahead.defaultLevel,
         OptimisationSettings.homePreloadKey: OptimisationSettings.homePreloadMatchesLazyLoad,

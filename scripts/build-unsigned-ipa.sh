@@ -77,9 +77,17 @@ mkdir -p "$ROOT/build/ipa-stage/Payload"
 ditto "$APP" "$ROOT/build/ipa-stage/Payload/Blusion.app"
 (cd "$ROOT/build/ipa-stage" && zip -qry "$IPA" Payload)
 rm -rf "$ROOT/build/ipa-stage"
-unzip -l "$IPA" | grep -q 'Payload/Blusion.app/Info.plist' || { echo "build-unsigned-ipa: IPA is missing Payload/Blusion.app" >&2; exit 1; }
-if unzip -l "$IPA" | grep -q -E 'PrivateAPI|PrivateAddon|\.env'; then
-  echo "build-unsigned-ipa: IPA contains a private path" >&2
-  exit 1
-fi
+# Read the directory once. With pipefail, grep -q can close the pipe early and make unzip fail.
+python3 - "$IPA" <<'PY'
+import sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as ipa:
+    paths = set(ipa.namelist())
+    if not {"Payload/Blusion.app/Info.plist", "Payload/Blusion.app/Blusion"} <= paths:
+        sys.exit("build-unsigned-ipa: IPA is missing the app executable or Info.plist")
+    if any(marker in path for path in paths for marker in ("PrivateAPI", "PrivateAddon", ".env")):
+        sys.exit("build-unsigned-ipa: IPA contains a private path")
+    if ipa.testzip() is not None:
+        sys.exit("build-unsigned-ipa: IPA failed its integrity check")
+PY
 echo "build-unsigned-ipa: ${IPA} (${COMMIT_COUNT} commits, unsigned)"

@@ -26,6 +26,8 @@ struct DetailActions: View {
     let playWithInfuse: (StreamRequest) -> Void
     /// Highest Quality or Data Saver from Play's hold menu: the best stream at that quality starts.
     let playAtQuality: (StreamRequest, PlayQuality) -> Void
+    /// The download button's tap: the page sends it to Blusion or Infuse, as Settings → Downloads says.
+    let startDownload: (StreamRequest) -> Void
     @Environment(\.isLandscape) private var isLandscape
     @Environment(TitleActions.self) private var titleActions
     @Environment(PosterRatingsStore.self) private var ratingsStore: PosterRatingsStore?
@@ -151,6 +153,13 @@ struct DetailActions: View {
                     showStreamSelector(request)
                 }
                 PlayQualityMenuItems(disc: bestDisc) { playAtQuality(request, $0) }
+                if model.downloadManager?.item(for: request) == nil {
+                    Divider()
+                    Button("Download", systemImage: "arrow.down.circle") {
+                        Haptics.play(.buttons)
+                        startDownload(request)
+                    }
+                }
             }
             .disabled(hasNoStreams)
             .opacity(hasNoStreams ? 0.4 : 1)
@@ -249,7 +258,7 @@ struct DetailActions: View {
                                     isAvailable: request != nil && (!hasNoStreams || item != nil),
                                     glass: CircleActionButton.glass, progressColour: playColour ?? .accentColor) {
             guard let request else { return }
-            Task { await model.download(request) }
+            startDownload(request)
         }
         .accessibilityIdentifier("detail.download")
     }

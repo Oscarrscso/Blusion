@@ -79,6 +79,16 @@ struct SearchResultFilter: Equatable, Sendable {
 
 /// Search's one relevance, spelling and de-duplication: the results, the suggestions, the people and the described search use it.
 enum SearchResults {
+    /// Two results can have the same title, even when one is a film and the other a series.
+    static func releaseLabel(for item: MetaPreview) -> String {
+        let kind: String? = switch item.type.lowercased() {
+        case "movie": "Movie"
+        case "series": "Series"
+        default: nil
+        }
+        return [year(of: item).map(String.init), kind].compactMap { $0 }.joined(separator: " · ")
+    }
+
     static func year(of item: MetaPreview) -> Int? {
         guard let text = item.releaseInfo else { return nil }
         return text.split(whereSeparator: { !$0.isNumber }).first(where: { $0.count == 4 }).flatMap { Int($0) }

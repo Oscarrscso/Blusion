@@ -234,15 +234,30 @@ private struct DownloadPoster: View {
     }
 }
 
-/// Settings → Downloads: when downloads may run and be removed, and the space they take.
+/// Settings → Downloads: which app downloads, episodes apart from everything else, when downloads may run and be removed, and the space
+/// they take.
 struct DownloadSettingsPage: View {
     let services: AppServices
+    @State private var app: DownloadApp = .blusion
+    @State private var episodeApp: DownloadApp = .blusion
     @State private var quality: PlayQuality = .dataSaver
     @State private var cellular = false
     @State private var deleteWatched = false
     @State private var confirmsDelete = false
     var body: some View {
         SettingsList {
+            SettingsSection("Download With") {
+                appChoice("Movies & More", id: "settings.downloads.app", selection: Binding(get: { app }, set: { value in
+                    Haptics.play(.choices)
+                    app = value
+                    Task { _ = await services.settings.update { $0.downloadApp = value } }
+                }))
+                appChoice("Episodes", id: "settings.downloads.episodeApp", selection: Binding(get: { episodeApp }, set: { value in
+                    Haptics.play(.choices)
+                    episodeApp = value
+                    Task { _ = await services.settings.update { $0.episodeDownloadApp = value } }
+                }))
+            }
             Section {
                 Picker("Download Quality", selection: Binding(get: { quality }, set: { value in
                     Haptics.play(.choices)
@@ -288,6 +303,7 @@ struct DownloadSettingsPage: View {
         .settingsPage("Downloads")
         .task {
             let settings = await services.settings.load()
+            app = settings.downloadApp; episodeApp = settings.episodeDownloadApp
             quality = settings.downloadQuality
             cellular = settings.downloadsAllowCellular; deleteWatched = settings.downloadsDeleteWhenWatched
             await services.downloads?.start()
@@ -297,6 +313,15 @@ struct DownloadSettingsPage: View {
             Button("Cancel", role: .cancel) {}
         }
         .downloadErrors(services.downloads)
+    }
+
+    /// One kind of download and the app it goes to: its name over both apps side by side, as Streams' Prefer is.
+    private func appChoice(_ title: String, id: String, selection: Binding<DownloadApp>) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text(title)
+            CornerSegmentedPicker(title, options: DownloadApp.allCases, selection: selection) { $0.title }
+                .accessibilityIdentifier(id)
+        }
     }
 
     private var storageText: String {

@@ -2,6 +2,11 @@
 import SwiftUI
 import StremioKit
 
+extension EnvironmentValues {
+    /// Wide search results identify the title and release below the picture.
+    @Entry var showsSearchCaptions = false
+}
+
 /// The shape of a card's artwork. `ratio` is width / height.
 enum CardAspect: String, CaseIterable, Sendable {
     case poster, wide, square
@@ -83,6 +88,7 @@ struct MediaCard: View {
     @Environment(\.layoutMetrics) private var metrics
     @Environment(\.displayScale) private var displayScale
     @Environment(\.isLandscape) private var isLandscape
+    @Environment(\.showsSearchCaptions) private var showsSearchCaptions
     @Environment(\.appAppearance) private var appearance
 
     init(item: MetaPreview, aspect: CardAspect = .poster, size: CardSize = .medium, showsTitle: Bool? = nil, showsRating: Bool = true,
@@ -101,7 +107,11 @@ struct MediaCard: View {
         let fixed = resolvedWidth
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             artwork
-            if showsCaption { captions }
+            if showsCaption {
+                captions
+                    .padding(.horizontal, usesSearchCaption ? Theme.Spacing.xs : 0)
+                    .padding(.bottom, usesSearchCaption ? Theme.Spacing.s : 0)
+            }
         }
         // The caption is laid out inside the artwork's width and never widens the card: it is cut off instead.
         .frame(minWidth: stretches ? 0 : fixed, idealWidth: fixed, maxWidth: stretches ? .infinity : fixed, alignment: .leading)
@@ -141,7 +151,8 @@ struct MediaCard: View {
     static func artworkRequests(for item: MetaPreview, aspect: CardAspect, size: CardSize = .medium, width: CGFloat? = nil,
                                 metrics: LayoutMetrics, isLandscape: Bool, displayScale: CGFloat,
                                 usesBetterPosters: Bool = false, usesHeroPosters: Bool = false,
-                                heroArtwork: TMDbArtwork? = nil, heroArtworkChecked: Bool = false) -> [ArtworkPrefetcher.Request] {
+                                heroArtwork: TMDbArtwork? = nil, heroArtworkChecked: Bool = false,
+                                showsSearchCaptions: Bool = false) -> [ArtworkPrefetcher.Request] {
         let landscape = isLandscape && aspect == .poster
         let fixed = resolvedWidth(width: width, aspect: aspect, size: size, metrics: metrics, isLandscape: isLandscape)
         let pixels = pixelSize(width: fixed, artwork: landscape ? .wide : aspect, displayScale: displayScale)
@@ -153,14 +164,14 @@ struct MediaCard: View {
                 ?? item.background ?? MetahubArtwork.background(imdbID: item.id) {
                 requests.append(.init(url: url, maxPixelSize: PosterQuality.heroPosterPixelSize))
             }
-            if let logo = item.logo ?? heroArtwork?.logo {
+            if !(landscape && showsSearchCaptions), let logo = item.logo ?? heroArtwork?.logo {
                 requests.append(.init(url: logo, maxPixelSize: logoPixelSize))
             }
         } else if landscape {
             if let url = landscapeArtworkURL(for: item) {
                 requests.append(.init(url: url, maxPixelSize: pixels, fallback: PosterQuality.poster(for: item)))
             }
-            if let logo = landscapeLogoURL(for: item) { requests.append(.init(url: logo, maxPixelSize: logoPixelSize)) }
+            if !showsSearchCaptions, let logo = landscapeLogoURL(for: item) { requests.append(.init(url: logo, maxPixelSize: logoPixelSize)) }
         } else if let url = betterPosterURL(for: item, aspect: aspect, usesBetterPosters: usesBetterPosters) {
             requests.append(.init(url: url, maxPixelSize: pixels, fallback: artworkURL(for: item, aspect: aspect)))
         } else if let url = artworkURL(for: item, aspect: aspect) {
@@ -198,6 +209,7 @@ struct MediaCard: View {
     }
 
     private var usesLandscapeArtwork: Bool { isLandscape && aspect == .poster }
+    private var usesSearchCaption: Bool { usesLandscapeArtwork && showsSearchCaptions }
 
     private var usesHeroArtwork: Bool { (heroPosterOverride ?? usesHeroPosters) && aspect == .poster }
 
@@ -214,7 +226,7 @@ struct MediaCard: View {
     private var artworkAspect: CardAspect { usesLandscapeArtwork ? .wide : aspect }
 
     private var showsCaption: Bool {
-        !usesLandscapeArtwork && (showsTitle ?? aspect.showsCaption(appearance))
+        usesLandscapeArtwork ? showsSearchCaptions : (showsTitle ?? aspect.showsCaption(appearance))
     }
 
     /// The BetterPosters picture this card shows first, or nil when it shows the usual artwork.
@@ -233,9 +245,13 @@ struct MediaCard: View {
                                      logoAlignment: usesLandscapeArtwork ? .center : .bottom,
                                      logoBottomInset: usesLandscapeArtwork ? 0
                                         : (showsRating && ratingsStore?.occupiesPosterBottom == true ? Theme.Spacing.xl + Theme.Spacing.s : Theme.Spacing.m),
-                                     showsLogo: usesLandscapeArtwork || resolvedHeroArtwork?.portraitHidesLogo != true,
+                                     showsLogo: !usesSearchCaption && (usesLandscapeArtwork || resolvedHeroArtwork?.portraitHidesLogo != true),
                                      acceptsAnyCachedSize: false, usesHeroLogo: true, artworkIsReady: $heroImageIsReady)
                         .id(heroArtworkURL)
+                } else if usesSearchCaption {
+                    ArtworkImage(url: Self.landscapeArtworkURL(for: item), maxPixelSize: pixelSize,
+                                 fallbackURL: PosterQuality.poster(for: item), acceptsAnyCachedSize: true,
+                                 keepsPictureOnShow: true, fitsPortraitPosters: true)
                 } else if usesLandscapeArtwork {
                     LandscapeArtwork(title: item.name, artwork: Self.landscapeArtworkURL(for: item),
                                      logo: Self.landscapeLogoURL(for: item), maxPixelSize: pixelSize,
@@ -300,7 +316,7 @@ struct MediaCard: View {
     private var captions: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(item.name)
-                .appFont(.cardTitle)
+                .appFont(usesSearchCaption ? .mediumStrong : .cardTitle)
                 .foregroundStyle(.primary)
                 .textCase(appearance.uppercaseCaptions ? .uppercase : nil)
                 .lineLimit(appearance.captionLines, reservesSpace: true)
@@ -317,6 +333,10 @@ struct MediaCard: View {
     /// "Drama · 2008": a blank line when there is nothing to say, so the grey lines of a row still line up.
     private var subtitleLine: String {
         if let subtitle, !subtitle.isEmpty { return subtitle }
+        if usesSearchCaption {
+            let release = SearchResults.releaseLabel(for: item)
+            return release.isEmpty ? " " : release
+        }
         let line = [item.genres.first, item.releaseInfo].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return line.isEmpty ? " " : line
     }
@@ -324,7 +344,10 @@ struct MediaCard: View {
     private var artworkURL: URL? { Self.artworkURL(for: item, aspect: aspect) }
 
     private var spokenName: String {
-        [item.name, item.releaseInfo].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if usesSearchCaption {
+            return [item.name, SearchResults.releaseLabel(for: item)].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+        return [item.name, item.releaseInfo].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -340,6 +363,7 @@ struct CardPlaceholder: View {
     private var stretches = false
     @Environment(\.layoutMetrics) private var metrics
     @Environment(\.isLandscape) private var isLandscape
+    @Environment(\.showsSearchCaptions) private var showsSearchCaptions
     @Environment(\.appAppearance) private var appearance
 
     init(aspect: CardAspect, size: CardSize = .medium, showsTitle: Bool? = nil, width: CGFloat? = nil,
@@ -370,12 +394,14 @@ struct CardPlaceholder: View {
                 }
             }
             .mediaArtwork(cornerRadius: artwork.cornerRadius)
-            if !landscape && (showsTitle ?? aspect.showsCaption(appearance)) {
+            if landscape ? showsSearchCaptions : (showsTitle ?? aspect.showsCaption(appearance)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    line(font: Theme.Typography.cardTitle, share: 0.78, lines: appearance.captionLines)
+                    line(font: landscape ? Theme.Typography.mediumStrong : Theme.Typography.cardTitle, share: 0.78, lines: appearance.captionLines)
                     if appearance.showsCaptionDetails { line(font: Theme.Typography.cardSubtitle, share: 0.46) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, landscape ? Theme.Spacing.xs : 0)
+                .padding(.bottom, landscape ? Theme.Spacing.s : 0)
             }
         }
         .frame(minWidth: stretches ? 0 : fixed, idealWidth: fixed, maxWidth: stretches ? .infinity : fixed, alignment: .leading)

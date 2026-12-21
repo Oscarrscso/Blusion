@@ -11,6 +11,7 @@ struct SearchRefinements: View {
     var showsChips = true
     /// False keeps the editorial page's own row of bordered menus.
     var usesFilterBar = true
+    var showsMenus = true
 
     var body: some View {
         if usesFilterBar { filterBar } else { plainRow }
@@ -31,10 +32,16 @@ struct SearchRefinements: View {
                 model.filter.minimumRating = nil
             })
         }
+        #if targetEnvironment(macCatalyst)
+        if !showsMenus, model.filter.sort != .relevance {
+            active.append(ActiveFilterChip(id: "sort", label: "Sort by \(model.filter.sort.title)") { model.filter.sort = .relevance })
+        }
+        if model.scope == .people { active.removeAll() }
+        #endif
         return BrowseFilterBar(kinds: .init(titles: scopes.map(\.title), selection: Binding {
             scopes.firstIndex(of: model.scope) ?? 0
         } set: { model.scope = scopes[$0] }, identifier: "search.filters", symbols: ["square.grid.2x2", "film", "tv", "person.2"]),
-        chips: active, identifier: "search", clearAll: { model.clearFilters() }) {
+        chips: active, identifier: "search", clearAll: { model.clearFilters() }, showsMenus: showsMenus) {
             if showsChips {
                 ForEach(model.chips) { chip in
                     FilterMenu(minHeight: height) { SearchChipActions(model: model, chip: chip) } label: {
@@ -189,6 +196,37 @@ struct PickControls: View {
     @State private var pick = SearchPick()
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        HStack(spacing: metrics.controlSpacing) {
+            Button {
+                Haptics.play(.buttons)
+                expanded.toggle()
+            } label: {
+                Label("Pick for me", systemImage: "sparkles")
+                    .appFont(.mediumStrong)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .frame(minHeight: BrowseFilterBar<EmptyView>.menuHeight)
+                    .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.cornerScale(for: .filters)))
+            }
+            .buttonStyle(.hoverPlain)
+            .accessibilityIdentifier("search.pick")
+            .popover(isPresented: $expanded, arrowEdge: .top) {
+                controls.padding(Theme.Spacing.l).frame(minWidth: 340)
+            }
+            if model.isPickSearch {
+                Button {
+                    Haptics.play(.buttons)
+                    model.shufflePick()
+                } label: {
+                    Image(systemName: "shuffle").appFont(.mediumStrong)
+                }
+                .buttonStyle(FixedGlassButtonStyle(size: BrowseFilterBar<EmptyView>.menuHeight))
+                .help("Pick again")
+                .accessibilityLabel("Pick again")
+                .accessibilityIdentifier("search.pick.again")
+            }
+        }
+        #else
         VStack(alignment: .leading, spacing: metrics.controlSpacing) {
             HStack(spacing: metrics.controlSpacing) {
                 Button { expanded.toggle() } label: {
@@ -218,6 +256,7 @@ struct PickControls: View {
             }
             if expanded { controls }
         }
+        #endif
     }
 
     /// True while the results are this very pick's: the button then draws them again.
@@ -241,6 +280,9 @@ struct PickControls: View {
             }
             .buttonStyle(.hoverPlain)
             Button {
+                #if targetEnvironment(macCatalyst)
+                expanded = false
+                #endif
                 onChoose()
                 model.pick(pick)
             } label: {

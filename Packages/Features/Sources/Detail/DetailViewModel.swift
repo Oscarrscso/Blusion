@@ -185,10 +185,44 @@ final class DetailViewModel {
     @ObservationIgnored var scoreTasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored var scoresRevision = 0
 
-    /// Changes when review credentials do, so the cards ask again.
     func download(_ request: StreamRequest) async { await services.downloads?.enqueueBest(request) }
     var downloadManager: DownloadManager? { services.downloads }
 
+    /// The app Settings → Downloads sends `request` to, or nil when Blusion downloads it.
+    func downloadPlayer(for request: StreamRequest) async -> ExternalPlayer? {
+        await services.settings.load().downloadApp(for: request).externalPlayer
+    }
+
+    /// The link that hands the best stream at Download Quality to `player` to download. nil when there is none: the downloads alert says so.
+    func downloadLink(for request: StreamRequest, in player: ExternalPlayer) async -> URL? {
+        guard let choice = await services.downloads?.handoffStream(for: request, to: player) else { return nil }
+        let subtitleLanguage = await services.settings.load().subtitleLanguage
+        return await StreamPickerViewModel.saveLink(for: choice.stream, from: choice.url, request: request, player: player,
+                                                    subtitleLanguage: subtitleLanguage, download: true, handoffs: services.handoffs)
+    }
+
+    /// Forgets the hand-off behind a link the system would not open.
+    func discardHandoff(for link: URL) async {
+        guard let token = StreamPickerViewModel.handoffToken(in: link) else { return }
+        _ = await services.handoffs.take(id: token)
+    }
+
+    private var airedSeasonEpisodes: [Video] { episodes.filter { $0.hasAired() } }
+
+    var seasonDownloadState: DownloadManager.SeasonDownloadState {
+        guard !isLoading, let downloadManager else { return .unavailable }
+        return downloadManager.seasonDownloadState(for: Set(airedSeasonEpisodes.map(episodeIdentity)))
+    }
+
+    /// Capture the selected season before the user switches seasons or leaves the page.
+    func downloadSeason() {
+        guard let downloadManager, seasonDownloadState == .ready else { return }
+        // Downloads don't keep a next episode. Avoid sorting the entire series for each request.
+        let requests = airedSeasonEpisodes.map { withEpisodeRuntime(StreamRequest(episode: $0, of: detail, includeNext: false)) }
+        Task { await downloadManager.enqueueSeason(requests) }
+    }
+
+    /// Changes when review credentials do, so the cards ask again.
     var reviewServicesRevision: Int { services.posterRatings.reviewServicesRevision }
 
     var isSeries: Bool { detail.type == "series" || !detail.videos.isEmpty }
@@ -200,9 +234,15 @@ final class DetailViewModel {
     var movieRequest: StreamRequest { StreamRequest(movie: detail.preview.type.isEmpty ? preview : detail.preview) }
 
     func request(for video: Video) -> StreamRequest {
-        var request = episodeRequests[video.id] ?? StreamRequest(episode: video, of: detail)
+        let request = episodeRequests[video.id] ?? StreamRequest(episode: video, of: detail)
         episodeRequests[video.id] = request
-        if let minutes = episodeRuntimes[video.id] { request.expectedDuration = TimeInterval(minutes) * 60 }
+        return withEpisodeRuntime(request)
+    }
+
+    private func withEpisodeRuntime(_ request: StreamRequest) -> StreamRequest {
+        guard let minutes = episodeRuntimes[request.id] else { return request }
+        var request = request
+        request.expectedDuration = TimeInterval(minutes) * 60
         return request
     }
 

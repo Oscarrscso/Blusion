@@ -562,10 +562,30 @@ enum SettingsSectionTitleInsets {
     }
 }
 
+/// Room for a row's content inside its background on a Mac Settings page, where the list leaves it none. The sides match the section
+/// titles, so a row's text starts under its section's title. Other platforms keep the system's row insets.
+enum SettingsRowInsets {
+    static let vertical = Theme.Spacing.m
+
+    static var edgeInsets: EdgeInsets {
+        EdgeInsets(top: vertical, leading: SettingsSectionTitleInsets.horizontal, bottom: vertical,
+                   trailing: SettingsSectionTitleInsets.horizontal)
+    }
+}
+
 extension View {
     /// The shared padding for a Settings list's section title. Keeps the system's header styling.
     func settingsSectionTitle() -> some View {
         listRowInsets(SettingsSectionTitleInsets.edgeInsets)
+    }
+
+    /// `SettingsRowInsets` for every row of a Mac Settings page. A row or title that sets its own insets keeps them.
+    func settingsRowInsets() -> some View {
+        #if targetEnvironment(macCatalyst)
+        listRowInsets(SettingsRowInsets.edgeInsets)
+        #else
+        self
+        #endif
     }
 }
 
@@ -599,6 +619,7 @@ struct SettingsList<Content: View>: View {
                 List {
                     content()
                         .modifier(SettingsListHover())
+                        .settingsRowInsets()
                         .settingsRowBounds()
                         .listRowBackground(SettingsRowBackground())
                         .listRowSeparator(.hidden)
