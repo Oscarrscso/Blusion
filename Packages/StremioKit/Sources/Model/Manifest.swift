@@ -223,10 +223,10 @@ extension Manifest {
         return resources.contains { $0.name == resource.rawValue }
     }
 
-    /// Catalogs that can be shown as rows for one type.
-    public func browsableCatalogs(type: String? = nil) -> [CatalogDescriptor] {
+    /// Catalogs that can be shown as rows.
+    public func browsableCatalogs() -> [CatalogDescriptor] {
         guard provides(.catalog) else { return [] }
-        return catalogs.filter { $0.isBrowsable && (type == nil || $0.type == type) }
+        return catalogs.filter(\.isBrowsable)
     }
 
     public var searchableCatalogs: [CatalogDescriptor] {

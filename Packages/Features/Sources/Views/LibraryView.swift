@@ -100,13 +100,12 @@ struct LibraryView: View {
             .macRootNavigation()
             .pageTabBar(hidden: isPhoneInLandscape)
     }
-    #endif
-
+    #else
     private var scrollPage: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    heading
+                    BrowsePageHeading(title: "Library", isPhoneInLandscape: isPhoneInLandscape)
                     filters
                     VStack(alignment: .leading, spacing: metrics.shelfSpacing) {
                         if model.showsDownloads {
@@ -124,47 +123,17 @@ struct LibraryView: View {
                 .padding(.bottom, Theme.Spacing.l)
                 .id(Self.topID)
             }
-            .scrollIndicators(.visible, axes: .vertical)
-            .scrollIndicatorsFlash(onAppear: true)
-            .trackLandscapeTabScroll()
-            .screenBackground()
-            .browsePageTopMargin()
-            .navigationTitle(isPhoneInLandscape ? "" : "Library")
-            .macRootNavigation()
-            .pageTabBar(hidden: isPhoneInLandscape)
-            #if !targetEnvironment(macCatalyst)
-            // The page draws its own title, as on the Mac, so the gaps above and below it match.
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
+            .browsePage(title: "Library", isPhoneInLandscape: isPhoneInLandscape)
             // A tap on Library's tab item goes back to its first page, and scrolls it to the top.
             .onChange(of: router.tabTapRevisions[.library, default: 0]) { _, _ in
                 withAnimation(Theme.Motion.snap) { proxy.scrollTo(Self.topID, anchor: .top) }
             }
         }
     }
+    #endif
 
     /// `isPhoneLandscape` is also true on an iPad turned sideways, so the device is checked as well.
     private var isPhoneInLandscape: Bool { isPhoneLandscape && UIDevice.current.userInterfaceIdiom == .phone }
-
-    @ViewBuilder
-    private var heading: some View {
-        #if targetEnvironment(macCatalyst)
-        Text("Library")
-            .headingStyle()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, metrics.pageMargin)
-            .padding(.bottom, metrics.headerSpacing)
-            .accessibilityAddTraits(.isHeader)
-        #else
-        // The same large title as the category pages, without the empty navigation bar row above it.
-        Text("Library")
-            .appFont(.largeTitle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, isPhoneInLandscape ? metrics.pageMargin : Theme.Spacing.l)
-            .padding(.bottom, isPhoneInLandscape ? Theme.Spacing.l : Theme.Spacing.m)
-            .accessibilityAddTraits(.isHeader)
-        #endif
-    }
 
     /// The type selector: All, Movies, Series and Downloads. Then the menus and chips of the page in view. The Library shows its Genre, Year,
     /// Rating and Sort; Downloads shows Type, Status, Year and Sort. Each page keeps its own selection, so switching never changes the

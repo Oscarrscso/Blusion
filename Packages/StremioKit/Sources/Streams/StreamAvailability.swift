@@ -11,18 +11,22 @@ public enum StreamCacheStatus: String, Sendable, Equatable, Hashable, Codable {
 /// remain usable; HTTP download placeholders block automatic starts. Torrents need a playable server route.
 public enum StreamAvailability {
     public static func canStartAutomatically(_ item: RankedStream) -> Bool {
-        item.route.isWatchable && (!isUncached(item.stream) || isTorrent(item.stream))
+        item.route.isWatchable && (item.cacheStatus != .uncached || isTorrent(item.stream))
     }
 
     public static func automaticCandidates(from items: [RankedStream]) -> [RankedStream] {
         items.filter(canStartAutomatically)
     }
 
+    /// Read from the stream's text: `RankedStream.cacheStatus` keeps the answer, so a ranking does not read it again.
     public static func cacheStatus(for stream: AddonStream) -> StreamCacheStatus {
         switch stream.source {
         case .direct, .torrent:
-            if isUncached(stream) { return .uncached }
-            if isCached(stream) { return .cached }
+            let text = [stream.name, stream.description].compactMap { $0 }.joined(separator: "\n")
+            let torBox = TorBoxCache.detect(in: stream)
+            if torBox == .notCached || text.unicodeScalars.contains("\u{23F3}") || text.unicodeScalars.contains("\u{231B}")
+                || StreamDelivery.matches(uncachedMark, in: text) { return .uncached }
+            if torBox == .cached || text.unicodeScalars.contains("\u{26A1}") || StreamDelivery.matches(cachedMark, in: text) { return .cached }
             return .unknown
         case .youtube, .external, .archive:
             return .unknown
@@ -35,21 +39,8 @@ public enum StreamAvailability {
         return false
     }
 
-    private static func isUncached(_ stream: AddonStream) -> Bool {
-        let text = [stream.name, stream.description].compactMap { $0 }.joined(separator: "\n")
-        return TorBoxCache.detect(in: stream) == .notCached
-            || text.unicodeScalars.contains("\u{23F3}") || text.unicodeScalars.contains("\u{231B}")
-            || matches(#"\b(?:uncached|not[ _-]?cached)\b|\bcached\s*[:=]\s*(?:no|false|0)\b|\[(?:TB|RD|AD|PM|TRB|TORBOX)\s+download\]"#, text)
-    }
-
-    public static func isCached(_ stream: AddonStream) -> Bool {
-        guard !isUncached(stream) else { return false }
-        let text = [stream.name, stream.description].compactMap { $0 }.joined(separator: "\n")
-        return TorBoxCache.detect(in: stream) == .cached || text.unicodeScalars.contains("\u{26A1}")
-            || matches(#"\bcached\b|\[(?:TB|RD|AD|PM|TRB|TORBOX)\+\]"#, text)
-    }
-
-    private static func matches(_ pattern: String, _ text: String) -> Bool {
-        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
-    }
+    private static let uncachedMark = try? NSRegularExpression(
+        pattern: #"\b(?:uncached|not[ _-]?cached)\b|\bcached\s*[:=]\s*(?:no|false|0)\b|\[(?:TB|RD|AD|PM|TRB|TORBOX)\s+download\]"#,
+        options: .caseInsensitive)
+    private static let cachedMark = try? NSRegularExpression(pattern: #"\bcached\b|\[(?:TB|RD|AD|PM|TRB|TORBOX)\+\]"#, options: .caseInsensitive)
 }

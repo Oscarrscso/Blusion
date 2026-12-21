@@ -49,6 +49,11 @@ enum PosterQuality {
         #endif
     }
 
+    /// The landscape picture a card shows for `item`: its own, or Metahub's for its IMDb id, or its poster when it has neither.
+    static func still(for item: MetaPreview) -> URL? {
+        landscape(item.background) ?? MetahubArtwork.background(imdbID: item.id) ?? poster(for: item)
+    }
+
     /// The Mac's size for a landscape picture: TMDb's original and w1280 become w780. Any other address is returned as it came.
     static func smallerLandscape(_ url: URL?) -> URL? {
         guard let url, url.host?.lowercased() == "image.tmdb.org" else { return url }

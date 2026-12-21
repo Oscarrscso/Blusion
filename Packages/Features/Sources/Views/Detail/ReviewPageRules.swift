@@ -61,10 +61,9 @@ enum ReviewPageRules {
 
     /// The script for a site, run once the page's document is ready. Letterboxd's address for a title opens the film's page, which goes on
     /// to the film's reviews. The other sites load their user reviews after the page, so the script scrolls to their heading once it is
-    /// there. RT and Metacritic can also resolve a title search and read the reviews from the page already being loaded.
-    static func script(for site: ReviewSite, item: MetaPreview? = nil,
-                       background: AppearancePreferences.RGB = .init(red: 0, green: 0, blue: 0)) -> String {
-        if let item, ReviewPageReader.supports(site) { return ReviewPageReader.script(for: site, item: item, background: background) }
+    /// there. RT and Metacritic can also take a title search on to the title's reviews.
+    static func script(for site: ReviewSite, item: MetaPreview? = nil) -> String {
+        if let item, ReviewPageReader.supports(site) { return ReviewPageReader.script(for: site, item: item) }
         switch site {
         case .letterboxd: return letterboxdScript
         case .myAnimeList: return myAnimeListScript

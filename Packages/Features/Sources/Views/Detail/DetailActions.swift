@@ -20,14 +20,8 @@ struct DetailActions: View {
     var blocksPlay = false
     /// False leaves the metadata line out, for a page that sets the line itself, above its overview and ratings.
     var showsMetaLine = true
-    /// The main action's tap: the page shows this title's streams.
-    let play: (StreamRequest) -> Void
-    let showStreamSelector: (StreamRequest) -> Void
-    let playWithInfuse: (StreamRequest) -> Void
-    /// Highest Quality or Data Saver from Play's hold menu: the best stream at that quality starts.
-    let playAtQuality: (StreamRequest, PlayQuality) -> Void
-    /// The download button's tap: the page sends it to Blusion or Infuse, as Settings → Downloads says.
-    let startDownload: (StreamRequest) -> Void
+    /// The main action's tap shows this title's streams; its hold menu and the download button have the rest.
+    let actions: TitlePlayActions
     @Environment(\.isLandscape) private var isLandscape
     @Environment(TitleActions.self) private var titleActions
     @Environment(PosterRatingsStore.self) private var ratingsStore: PosterRatingsStore?
@@ -91,7 +85,7 @@ struct DetailActions: View {
             .onChange(of: model.isLoading) { _, loading in
                 guard !loading, playsWhenLoaded else { return }
                 playsWhenLoaded = false
-                if let request = model.primaryRequest { play(request) }
+                if let request = model.primaryRequest { actions.play(request) }
             }
             .task(id: "\(model.detail.preview.identity)|\(isLoadingStreams)") {
                 bestDisc = await ratingsStore?.knownBestDisc(for: model.detail.preview)
@@ -106,7 +100,7 @@ struct DetailActions: View {
             Button {
                 // A swipe that ends on Play, such as one going back, starts nothing, as on a stream's card.
                 guard !SwipeRecord.latest.isSwipe(at: ContinuousClock.now) else { return }
-                play(request)
+                actions.play(request)
             } label: {
                 // The label keeps its place under the spinner, so the button keeps its size.
                 HStack(spacing: Theme.Spacing.s) {
@@ -144,22 +138,8 @@ struct DetailActions: View {
             }
             .buttonStyle(.titlePlay(colour: playColour))
             .contextMenu {
-                Button("Play with Infuse", systemImage: "play.rectangle.on.rectangle") {
-                    Haptics.play(.buttons)
-                    playWithInfuse(request)
-                }
-                Button("Stream Selector", systemImage: "arrow.up.right.square") {
-                    Haptics.play(.buttons)
-                    showStreamSelector(request)
-                }
-                PlayQualityMenuItems(disc: bestDisc) { playAtQuality(request, $0) }
-                if model.downloadManager?.item(for: request) == nil {
-                    Divider()
-                    Button("Download", systemImage: "arrow.down.circle") {
-                        Haptics.play(.buttons)
-                        startDownload(request)
-                    }
-                }
+                TitlePlayMenuItems(request: request, disc: bestDisc, canDownload: model.downloadManager?.item(for: request) == nil,
+                                   actions: actions)
             }
             .disabled(hasNoStreams)
             .opacity(hasNoStreams ? 0.4 : 1)
@@ -258,7 +238,7 @@ struct DetailActions: View {
                                     isAvailable: request != nil && (!hasNoStreams || item != nil),
                                     glass: CircleActionButton.glass, progressColour: playColour ?? .accentColor) {
             guard let request else { return }
-            startDownload(request)
+            actions.startDownload(request)
         }
         .accessibilityIdentifier("detail.download")
     }

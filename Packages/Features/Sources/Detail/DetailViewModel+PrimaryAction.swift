@@ -105,11 +105,4 @@ extension DetailViewModel {
         let now = Date()
         return isSeries && detail.videos.contains { ($0.season.map { $0 > 0 } ?? true) && $0.hasAired(by: now) }
     }
-
-    /// Shuffle's pick: a random episode that has aired, from the episodes "watched" covers, so specials stay out. An episode that has not
-    /// aired is never picked, as it is never the next one. Nil for a movie and when `canShuffle` is false.
-    func shuffledRequest(now: Date = Date()) -> StreamRequest? {
-        guard isSeries else { return nil }
-        return detail.episodesCountingAsWatched(by: now).randomElement().map { request(for: $0) }
-    }
 }

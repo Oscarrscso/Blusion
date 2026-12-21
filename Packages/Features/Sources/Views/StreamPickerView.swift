@@ -67,7 +67,6 @@ struct StreamPickerView: View {
     /// Held apart for each orientation, since a card's height follows the width it has.
     static var lastStreamCardHeights: [Bool: [Int: CGFloat]] = [:]
     @State var autoPickSwitchSize: CGSize = .zero
-    /// The heading's natural size, so its title, rating and logo can shrink together between the fixed chevrons.
     /// The sharpness the chips narrow the list to; nil shows every stream.
     @State var resolutionFilter: Band?
     /// Keep the last visible resolution bar while the next picker's streams load.
@@ -138,7 +137,6 @@ struct StreamPickerView: View {
     @FocusState private var listHasFocus: Bool
     #endif
     @Environment(\.scenePhase) var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// `isPhoneLandscape` is also true on an iPad turned sideways, so the device is checked as well.
     private var isPhoneInLandscapeOnPhone: Bool { isPhoneLandscape && UIDevice.current.userInterfaceIdiom == .phone }
     /// A slight inset from each edge. The screens' page margin is zero, so the stream rows would otherwise run to the screen's edge.
@@ -497,9 +495,6 @@ struct StreamPickerView: View {
     /// spins. A movie's first addon often answers with many streams at once, so revealing at a stream count dropped a movie's details
     /// at once while its other addons were still loading; waiting for every addon treats movies and episodes alike.
     private var isReady: Bool { model.hasLoaded && !model.listing.isLoading }
-
-    #if targetEnvironment(macCatalyst)
-    #endif
 }
 
 /// The episodes either side of a picker's own, for the switcher in its header, and what a step does: the page loads that episode's

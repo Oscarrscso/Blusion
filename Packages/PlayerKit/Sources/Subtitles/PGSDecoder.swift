@@ -7,42 +7,28 @@ public struct BitmapSubtitleImage: Sendable, Equatable {
     public let y: Int
     public let width: Int
     public let height: Int
-    private let storage: Storage
-
-    private enum Storage: Sendable {
-        case rgba([UInt8])
-        /// Indices into `palette`, whose entries are R, G, B, A bytes in memory order.
-        case indexed([UInt8], palette: [UInt32])
-    }
-
-    init(x: Int, y: Int, width: Int, height: Int, rgba: [UInt8]) {
-        (self.x, self.y, self.width, self.height) = (x, y, width, height)
-        storage = .rgba(rgba)
-    }
+    /// Indices into `palette`, whose entries are R, G, B, A bytes in memory order.
+    private let indices: [UInt8]
+    private let palette: [UInt32]
 
     init(x: Int, y: Int, width: Int, height: Int, indices: [UInt8], palette: [UInt32]) {
         (self.x, self.y, self.width, self.height) = (x, y, width, height)
-        storage = .indexed(indices, palette: palette)
+        (self.indices, self.palette) = (indices, palette)
     }
 
     /// `width * height * 4` bytes, straight (non-premultiplied) RGBA, row-major.
     public var rgba: [UInt8] {
-        switch storage {
-        case .rgba(let bytes):
-            return bytes
-        case .indexed(let indices, let palette):
-            var out = [UInt8](repeating: 0, count: indices.count * 4)
-            out.withUnsafeMutableBytes { bytes in
-                indices.withUnsafeBufferPointer { source in
-                    palette.withUnsafeBufferPointer { colours in
-                        for offset in 0..<source.count {
-                            bytes.storeBytes(of: colours[Int(source[offset])], toByteOffset: offset * 4, as: UInt32.self)
-                        }
+        var out = [UInt8](repeating: 0, count: indices.count * 4)
+        out.withUnsafeMutableBytes { bytes in
+            indices.withUnsafeBufferPointer { source in
+                palette.withUnsafeBufferPointer { colours in
+                    for offset in 0..<source.count {
+                        bytes.storeBytes(of: colours[Int(source[offset])], toByteOffset: offset * 4, as: UInt32.self)
                     }
                 }
             }
-            return out
         }
+        return out
     }
 
     public static func == (lhs: BitmapSubtitleImage, rhs: BitmapSubtitleImage) -> Bool {

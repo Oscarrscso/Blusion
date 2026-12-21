@@ -3,11 +3,12 @@ import Features
 import StremioKit
 import UniformTypeIdentifiers
 
-/// Writes the saved library into Spotlight and removes entries that are no longer saved.
-enum LibrarySpotlightIndexer {
+/// Writes saved titles into Spotlight and removes those that are no longer saved. Spotlight can refuse a write: the library itself is
+/// already saved.
+private enum LibrarySpotlightIndexer {
     private static let domain = "app.blusion.library"
 
-    static func sync(_ items: [LibraryItem]) async {
+    static func add(_ items: [LibraryItem]) async {
         let searchable = LibrarySpotlightCatalog.entries(for: items).map { entry in
             let kind = UTType(entry.type == "series" ? "public.tv-show" : "public.movie") ?? .content
             let attributes = CSSearchableItemAttributeSet(contentType: kind)
@@ -17,22 +18,35 @@ enum LibrarySpotlightIndexer {
             if let year = entry.year { attributes.contentDescription = year }
             return CSSearchableItem(uniqueIdentifier: entry.identifier, domainIdentifier: domain, attributeSet: attributes)
         }
-        let index = CSSearchableIndex.default()
-        do {
-            try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-            if !searchable.isEmpty { try await index.indexSearchableItems(searchable) }
-        } catch {
-            // Spotlight can refuse a write. The library itself is already saved.
-        }
+        if !searchable.isEmpty { try? await CSSearchableIndex.default().indexSearchableItems(searchable) }
+    }
+
+    static func remove(_ items: [LibraryItem]) async {
+        let identifiers = LibrarySpotlightCatalog.entries(for: items).map(\.identifier)
+        if !identifiers.isEmpty { try? await CSSearchableIndex.default().deleteSearchableItems(withIdentifiers: identifiers) }
+    }
+
+    static func removeAll() async {
+        try? await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domain])
     }
 }
 
-/// Reindexes Spotlight after each library change. Reads pass through.
+/// Keeps Spotlight in step with the library. A change writes only the titles it touched and does not wait for Spotlight. Reads pass through.
 actor SpotlightIndexingLibrary: LibraryStore {
     private let base: any LibraryStore
+    private var lastWrite: Task<Void, Never>?
 
     init(_ base: any LibraryStore) {
         self.base = base
+    }
+
+    /// Indexes the whole library again, for titles saved on another device and writes Spotlight refused.
+    func reindex() {
+        write { [base] in
+            let saved = await base.all()
+            await LibrarySpotlightIndexer.removeAll()
+            await LibrarySpotlightIndexer.add(saved)
+        }
     }
 
     func all() async -> [LibraryItem] { await base.all() }
@@ -40,22 +54,33 @@ actor SpotlightIndexingLibrary: LibraryStore {
     func contains(_ id: String) async -> Bool { await base.contains(id) }
 
     func add(_ item: LibraryItem) async {
-        await base.add(item)
-        await LibrarySpotlightIndexer.sync(await base.all())
+        await add([item])
     }
 
     func add(_ items: [LibraryItem]) async {
+        guard !items.isEmpty else { return }
         await base.add(items)
-        await LibrarySpotlightIndexer.sync(await base.all())
+        write { await LibrarySpotlightIndexer.add(items) }
     }
 
     func remove(_ id: String) async {
+        let removed = await base.all().filter { $0.id == id }
         await base.remove(id)
-        await LibrarySpotlightIndexer.sync(await base.all())
+        write { await LibrarySpotlightIndexer.remove(removed) }
     }
 
+    /// Waits for Spotlight, so a reset leaves nothing behind.
     func clear() async {
         await base.clear()
-        await LibrarySpotlightIndexer.sync([])
+        write { await LibrarySpotlightIndexer.removeAll() }
+        await lastWrite?.value
+    }
+
+    /// Spotlight writes run one at a time, in the order the library changed.
+    private func write(_ work: @escaping @Sendable () async -> Void) {
+        lastWrite = Task(priority: .utility) { [lastWrite] in
+            await lastWrite?.value
+            await work()
+        }
     }
 }

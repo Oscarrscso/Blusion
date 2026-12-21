@@ -29,7 +29,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isLandscape) private var isLandscape
     @Environment(\.isPhoneLandscape) private var isPhoneLandscape
-    @Environment(LandscapeTabBarState.self) private var landscapeTabs: LandscapeTabBarState?
     @Environment(TitleActions.self) private var actions: TitleActions?
     #if targetEnvironment(macCatalyst)
     /// The Mac's navigation, which hides as Home scrolls down and comes back as it scrolls up (see `MacNavigationScrollState`).

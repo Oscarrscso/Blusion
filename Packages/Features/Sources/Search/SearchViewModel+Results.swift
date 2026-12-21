@@ -145,31 +145,7 @@ extension SearchViewModel {
         }
     }
 
-    // MARK: Suggestions and corrections
-
-    /// True while the field holds words the full results were not asked for: the screen may show `suggestions` instead.
-    var showsSuggestions: Bool { !term.isEmpty && submittedTerm != term }
-
-    /// What the words may be heading for, at most ten rows: recent searches, people, then titles, each matching the words by name.
-    /// Before the network answers they come from what this screen found earlier. Empty for words that match no name, such as a
-    /// description, which goes straight to its results.
-    var suggestions: [SearchSuggestion] {
-        let term = self.term
-        guard !term.isEmpty else { return [] }
-        let waiting = phase == .searching
-        let found = groups.flatMap(\.items) + tmdbTitles
-        let titles = SearchResults.ranked(found.isEmpty && waiting ? knownTitles : found, query: term, filter: SearchResultFilter(),
-                                          aliases: aliases, minimumRelevance: found.isEmpty ? SearchResults.wordMatch : 100)
-        let persons = SearchResults.ranked(tmdbPeople.isEmpty && waiting ? knownPeople : tmdbPeople, query: term)
-        let shown = Array(titles.prefix(6))
-        // A recent search that is one of the titles is that title's row.
-        let recents = recentQueries.filter { recent in
-            Self.key(recent) != Self.key(term) && SearchResults.relevance(recent, query: term) >= SearchResults.wordMatch
-                && !shown.contains { Self.key($0.name) == Self.key(recent) }
-        }
-        return recents.prefix(2).map(SearchSuggestion.recent) + persons.prefix(2).map(SearchSuggestion.person)
-            + shown.map(SearchSuggestion.media)
-    }
+    // MARK: Corrections
 
     /// The name the words were likely meant as, once the search is done and nothing matches them as typed. Nil for a search that
     /// found what it named, and for a description.

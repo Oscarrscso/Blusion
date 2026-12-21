@@ -3,25 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public struct TraktDeviceCode: Sendable, Decodable, Equatable {
-    public let deviceCode: String
-    public let userCode: String
-    public let verificationURL: URL
-    public let expiresIn: Int
-    public let interval: Int
-
-    enum CodingKeys: String, CodingKey {
-        case deviceCode = "device_code", userCode = "user_code", verificationURL = "verification_url", expiresIn = "expires_in", interval
-    }
-}
-
-public enum TraktAuthorizationResult: Sendable, Equatable {
-    case pending, slowDown, signedIn
-}
-
 public enum TraktAccountError: Error, Sendable, Equatable {
-    case needsCredentials, needsSignIn, expiredCode, denied, invalidCode, credentialsChanged, invalidResponse
-    case needsRedirectURI, invalidCallback, needsClientSecret
+    case needsCredentials, needsSignIn, denied, invalidCode, credentialsChanged, invalidResponse
+    case needsRedirectURI, invalidCallback
     case network(AddonError)
 
     public var message: String {
@@ -29,9 +13,7 @@ public enum TraktAccountError: Error, Sendable, Equatable {
         case .needsCredentials: return "Enter your Trakt API Client ID first."
         case .needsRedirectURI: return "Enter the exact Redirect URI registered for your Trakt API app."
         case .invalidCallback: return "The Trakt sign-in callback did not match this sign-in. Start again."
-        case .needsClientSecret: return "Device-code sign-in needs a Client Secret. Use PKCE sign-in instead."
         case .needsSignIn: return "Sign in to Trakt before syncing."
-        case .expiredCode: return "The sign-in code expired. Start again for a new code."
         case .denied: return "Trakt sign-in was declined."
         case .invalidCode: return "This sign-in code is no longer valid. Start again."
         case .credentialsChanged: return "Your Trakt API credentials changed. Sign in again."
@@ -110,6 +92,7 @@ public struct TraktLastActivities: Sendable, Codable, Equatable {
 /// OAuth credentials live only in the supplied SecretStore. Sync adds items; removals happen only through the explicit remove calls.
 public actor TraktAccount {
     public enum Keys {
+        /// Saved by versions that signed in with a device code. Their tokens still need it to refresh and to be revoked.
         public static let clientSecret = "trakt.account.clientSecret"
         public static let token = "trakt.account.token"
         public static let redirectURI = "trakt.account.redirectURI"
@@ -153,15 +136,11 @@ public actor TraktAccount {
         self.now = now
     }
 
-    public func clientSecret() async -> String { (try? await secrets.get(Keys.clientSecret)) ?? "" }
-
-    public func redirectURI() async -> String { (try? await secrets.get(Keys.redirectURI)) ?? "" }
-
     /// The verifier stays in memory for one browser sign-in; only tokens are saved.
     public func beginPKCESignIn(redirectURI: String, codeVerifier: String, codeChallenge: String) async throws -> URL {
         let (clientID, _) = try await credentials()
         guard let redirect = URL(string: redirectURI), let scheme = redirect.scheme,
-              (scheme == "https" && redirect.host != nil) || scheme == "blusion" || redirectURI == "urn:ietf:wg:oauth:2.0:oob",
+              (scheme == "https" && redirect.host != nil) || scheme == "blusion",
               redirect.fragment == nil, redirect.query == nil, redirect.user == nil, redirect.password == nil else {
             throw TraktAccountError.needsRedirectURI
         }
@@ -190,14 +169,6 @@ public actor TraktAccount {
         try await exchangePKCECode(code, pending: pending)
     }
 
-    /// For Trakt apps already registered with the legacy out-of-band callback.
-    public func finishPKCESignIn(code: String) async throws {
-        guard let pending = pendingPKCE, pending.redirectURI == "urn:ietf:wg:oauth:2.0:oob" else { throw TraktAccountError.invalidCallback }
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { throw TraktAccountError.invalidCode }
-        try await exchangePKCECode(code, pending: pending)
-    }
-
     public func cancelPKCESignIn() { pendingPKCE = nil }
 
     private func exchangePKCECode(_ code: String, pending: (clientID: String, redirectURI: String, verifier: String, state: String, revision: Int)) async throws {
@@ -220,47 +191,9 @@ public actor TraktAccount {
         try await save(token)
     }
 
-    public func saveClientSecret(_ value: String) async throws {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard value != (try await secrets.get(Keys.clientSecret) ?? "") else { return }
-        credentialsRevision += 1
-        try await secrets.remove(Keys.token)
-        if value.isEmpty { try await secrets.remove(Keys.clientSecret) } else { try await secrets.set(value, for: Keys.clientSecret) }
-    }
-
     public func isSignedIn() async -> Bool {
         guard let token = try? await loadToken(), let clientID = await settings.load().traktClientID else { return false }
         return token.clientID == clientID
-    }
-
-    public func beginSignIn() async throws -> TraktDeviceCode {
-        let (clientID, clientSecret) = try await credentials()
-        guard !clientSecret.isEmpty else { throw TraktAccountError.needsClientSecret }
-        return try await decode(TraktDeviceCode.self, path: "oauth/device/code", body: ["client_id": clientID])
-    }
-
-    public func checkAuthorization(_ code: TraktDeviceCode) async throws -> TraktAuthorizationResult {
-        let revision = credentialsRevision
-        let (clientID, clientSecret) = try await credentials()
-        guard !clientSecret.isEmpty else { throw TraktAccountError.needsClientSecret }
-        let result = try await request(path: "oauth/device/token", clientID: clientID,
-                                       body: ["code": code.deviceCode, "client_id": clientID, "client_secret": clientSecret])
-        switch result.response.statusCode {
-        case 400: return .pending
-        case 429: return .slowDown
-        case 404, 409: throw TraktAccountError.invalidCode
-        case 410: throw TraktAccountError.expiredCode
-        case 418: throw TraktAccountError.denied
-        case 200:
-            var token = try token(from: result.data)
-            token.clientID = clientID
-            try Task.checkCancellation()
-            guard revision == credentialsRevision else { throw TraktAccountError.credentialsChanged }
-            credentialsRevision += 1
-            try await save(token)
-            return .signedIn
-        default: throw TraktAccountError.network(.http(status: result.response.statusCode))
-        }
     }
 
     /// Removes the local token immediately, then best-effort revokes the remote token.
@@ -303,69 +236,44 @@ public actor TraktAccount {
         try await authorizedRequest(path: path)
     }
 
-    public func watchlist() async throws -> [MetaPreview] {
-        try await watchlistEntries().map(\.preview)
-    }
-
     /// Watchlist titles with the date each was listed.
     public func watchlistEntries() async throws -> [TraktSavedItem] {
-        var items: [TraktSavedItem] = []
-        var page = 1
-        while true {
-            let result = try await authorizedRequest(path: "sync/watchlist?page=\(page)&limit=100&extended=full")
-            let entries = try decodeEntries(result.data)
-            items += entries.compactMap(\.watchlistItem)
-            let pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
-            guard page < pageCount else { return items }
-            page += 1
-        }
+        try await allPages("sync/watchlist", decode: decodeEntries).compactMap(\.watchlistItem)
     }
 
-    /// Collected movies and shows map to saved titles; collection membership does not mark them watched.
-    public func collection() async throws -> [MetaPreview] {
-        try await collectionEntries().map(\.preview)
-    }
-
-    /// Collected titles with the date each was collected: movies by `collected_at`, shows by `last_collected_at`.
+    /// Collected titles with the date each was collected: movies by `collected_at`, shows by `last_collected_at`. They map to saved titles;
+    /// being collected does not mark them watched.
     public func collectionEntries() async throws -> [TraktSavedItem] {
-        let movies = try await allEntries("sync/collection/movies", extended: "full")
-        let shows = try await allEntries("sync/collection/shows", extended: "full")
+        let movies = try await allPages("sync/collection/movies", decode: decodeEntries)
+        let shows = try await allPages("sync/collection/shows", decode: decodeEntries)
         return (movies + shows).compactMap(\.collectionItem)
     }
 
     /// Every watched movie and episode. Trakt sends a show's episodes only for `extended=progress`; a list of shows without any is an
     /// unreadable answer, not a history with nothing in it, since sync clears the marks that are missing here.
     public func watched() async throws -> [TraktWatchedItem] {
-        let movies = try await allEntries("sync/watched/movies", extended: "full")
-        let shows = try await allEntries("sync/watched/shows", extended: "progress")
+        let movies = try await allPages("sync/watched/movies", decode: decodeEntries)
+        let shows = try await allPages("sync/watched/shows", extended: "progress", decode: decodeEntries)
         guard shows.isEmpty || shows.contains(where: { $0.seasons != nil }) else { throw TraktAccountError.invalidResponse }
         return (movies + shows).flatMap(\.watchedItems)
     }
 
     /// Every page of a list. A request that names no page gets only the first 100 entries.
-    private func allEntries(_ path: String, extended: String) async throws -> [TraktSyncEntry] {
-        var entries: [TraktSyncEntry] = []
+    private func allPages<Item>(_ path: String, extended: String = "full", decode: (Data) throws -> [Item]) async throws -> [Item] {
+        var items: [Item] = []
         var page = 1
         while true {
             let result = try await authorizedRequest(path: "\(path)?page=\(page)&limit=100&extended=\(extended)")
-            entries += try decodeEntries(result.data)
+            items += try decode(result.data)
             let pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
-            guard page < pageCount else { return entries }
+            guard page < pageCount else { return items }
             page += 1
         }
     }
 
     /// Paused movies and episodes, authenticated with the same persisted/refreshable token as library sync.
     public func playback() async throws -> [TraktPlaybackItem] {
-        var items: [TraktPlaybackItem] = []
-        var page = 1
-        while true {
-            let result = try await authorizedRequest(path: "sync/playback?page=\(page)&limit=100&extended=full")
-            items += try TraktPlaybackItem.decode(result.data)
-            let pages = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
-            guard page < pages else { return items.sorted { $0.pausedAt > $1.pausedAt } }
-            page += 1
-        }
+        try await allPages("sync/playback", decode: TraktPlaybackItem.decode).sorted { $0.pausedAt > $1.pausedAt }
     }
 
     /// Removes one paused record, so Trakt stops offering it under Continue Watching.
@@ -494,14 +402,7 @@ public actor TraktAccount {
         return result
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, path: String, body: [String: Any]) async throws -> T {
-        let result = try await request(path: path, body: body)
-        try checkStatus(result)
-        guard let value = try? JSONDecoder().decode(type, from: result.data) else { throw TraktAccountError.invalidResponse }
-        return value
-    }
-
-    private func request(path: String, clientID: String? = nil, accessToken: String? = nil, body: [String: Any]? = nil,
+    private func request(path: String, clientID: String, accessToken: String? = nil, body: [String: Any]? = nil,
                          method: String? = nil) async throws -> HTTPResult {
         guard let url = URL(string: path, relativeTo: baseURL.appendingPathComponent("/"))?.absoluteURL,
               url.scheme == "https" || url.scheme == "http" else { throw TraktAccountError.network(.invalidURL) }

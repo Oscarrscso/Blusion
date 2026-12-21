@@ -267,29 +267,11 @@ struct FlowLayoutRow: View {
     /// Mac: a chevron at each side while the pointer is over the row, moving the next poster to the middle.
     private var arrows: some View {
         HStack {
-            arrow(systemName: "chevron.left", label: "Previous title", step: -1, enabled: items.count > 1)
+            ShelfArrow(systemName: "chevron.left", label: "Previous title", enabled: items.count > 1) { move(by: -1) }
             Spacer()
-            arrow(systemName: "chevron.right", label: "Next title", step: 1, enabled: items.count > 1)
+            ShelfArrow(systemName: "chevron.right", label: "Next title", enabled: items.count > 1) { move(by: 1) }
         }
         .padding(.horizontal, Theme.Spacing.l)
-    }
-
-    private func arrow(systemName: String, label: String, step: Int, enabled: Bool) -> some View {
-        Button {
-            move(by: step)
-        } label: {
-            Image(systemName: systemName)
-                .font(.headline.weight(.semibold))
-                .frame(width: 40, height: 40)
-                .buttonSurface(.regular, in: ScaledCapsule(scale: metrics.circularButtonScale(for: .actionButtons)))
-                .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .actionButtons)))
-        }
-        .buttonStyle(.hoverPlain)
-        .disabled(!enabled)
-        // A hidden chevron must not take clicks meant for the posters beneath it.
-        .allowsHitTesting(enabled)
-        .opacity(enabled ? 1 : 0)
-        .accessibilityLabel(label)
     }
     #endif
 }

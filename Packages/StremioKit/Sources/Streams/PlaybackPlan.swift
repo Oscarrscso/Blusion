@@ -34,7 +34,7 @@ public struct PlaybackCandidate: Sendable, Equatable, Identifiable {
         self.videoSize = ranked.stream.behaviorHints.videoSize
         self.bingeContext = ranked.bingeContext
         self.quality = ranked.quality
-        self.cacheStatus = StreamAvailability.cacheStatus(for: ranked.stream)
+        self.cacheStatus = ranked.cacheStatus
         self.delivery = StreamDelivery.detect(in: ranked.stream)
         self.torBox = TorBoxCache.detect(in: ranked.stream)
         self.releaseTitle = Self.releaseTitle(for: ranked)
@@ -77,7 +77,8 @@ public struct PlaybackCandidate: Sendable, Equatable, Identifiable {
                           delivery: delivery, torBox: torBox, releaseTitle: releaseTitle)
     }
 
-    private static func releaseTitle(for item: RankedStream) -> String? {
+    /// The release's name: the file name when the addon gives one, else the name of the file it links to, else the description's first line.
+    public static func releaseTitle(for item: RankedStream) -> String? {
         if let filename = item.stream.behaviorHints.filename?.trimmingCharacters(in: .whitespacesAndNewlines), !filename.isEmpty {
             return (filename as NSString).lastPathComponent
         }

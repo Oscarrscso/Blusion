@@ -45,12 +45,3 @@ public enum FanOut {
         }
     }
 }
-
-extension AsyncStream {
-    /// Waits for the stream to finish and returns everything it yielded, in arrival order.
-    public func collect() async -> [Element] {
-        var all: [Element] = []
-        for await element in self { all.append(element) }
-        return all
-    }
-}

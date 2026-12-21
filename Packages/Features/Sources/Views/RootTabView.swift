@@ -6,7 +6,6 @@ import StremioKit
 public struct RootTabView: View {
     private let services: AppServices
     private let initialQuery: String?
-    private let initialRoute: LaunchRoute
     private let userStateRevision: Int
     @Binding private var addonLink: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -81,7 +80,6 @@ public struct RootTabView: View {
         // A plain launch opens on Appearance's start tab; a launch that asks for a screen (a test, a link) still opens on that screen.
         var route = route
         if route == .home { route.tab = AppearancePreferences.saved().startTab.tab }
-        initialRoute = route
         _router = State(initialValue: AppRouter(route: route))
         _resume = State(initialValue: ContinueWatchingModel(services: services))
         _titleActions = State(initialValue: TitleActions(services: services))

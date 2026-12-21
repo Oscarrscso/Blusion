@@ -14,12 +14,8 @@ struct DetailEpisodes: View {
     /// Shuffle and a tapped episode hand their episode to the page's stream flow, the one Play uses, saying which of them asked: the
     /// streams take the details' place once they are ready.
     let play: (StreamRequest, StreamTrigger) -> Void
-    /// Highest Quality or Data Saver from an episode's hold menu: the best stream at that quality starts.
-    let playAtQuality: (StreamRequest, PlayQuality) -> Void
-    let showStreamSelector: (StreamRequest) -> Void
-    let playWithInfuse: (StreamRequest) -> Void
-    /// Download in an episode's menu: the page sends it to Blusion or Infuse, as Settings → Downloads says.
-    let startDownload: (StreamRequest) -> Void
+    /// The choices of an episode's hold menu.
+    let actions: TitlePlayActions
     /// The request whose streams are loading, from Play, Shuffle or an episode. Shuffle and that episode's card take no taps then; any
     /// other episode's card loads its own streams in their place.
     var loadingRequest: StreamRequest?
@@ -384,7 +380,7 @@ struct DetailEpisodes: View {
                                       attributes: download == nil ? [] : .destructive) { _ in
             Task { @MainActor in
                 Haptics.play(.buttons)
-                if let download { await model.downloadManager?.delete(download.id) } else { startDownload(request) }
+                if let download { await model.downloadManager?.delete(download.id) } else { actions.startDownload(request) }
             }
         }
         let imdbMode: UIImage.RenderingMode = ratings?.showsColouredLogos == true ? .alwaysOriginal : .alwaysTemplate
@@ -402,17 +398,17 @@ struct DetailEpisodes: View {
             let selector = UIAction(title: "Stream Selector", image: UIImage(systemName: "arrow.up.right.square")) { _ in
                 Task { @MainActor in
                     Haptics.play(.buttons)
-                    showStreamSelector(request)
+                    actions.showStreamSelector(request)
                 }
             }
             let infuse = UIAction(title: "Play with Infuse", image: UIImage(systemName: "play.rectangle.on.rectangle")) { _ in
                 Task { @MainActor in
                     Haptics.play(.buttons)
-                    playWithInfuse(request)
+                    actions.playWithInfuse(request)
                 }
             }
             // The qualities, then the other ways to play. A series has no Best Blurays disc, so Highest Quality carries no mark.
-            sections.append(PlayQualityMenu.menu(disc: nil) { playAtQuality(request, $0) })
+            sections.append(PlayQualityMenu.menu(disc: nil) { actions.playAtQuality(request, $0) })
             sections.append(UIMenu(options: .displayInline, children: [selector, infuse]))
         }
         // With nothing earlier to mark, this would only repeat Watched.

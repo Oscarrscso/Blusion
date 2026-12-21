@@ -86,10 +86,6 @@ public enum PlaybackRoute: Sendable, Equatable {
 
     /// Blusion's own player can play it. Auto-advance and binge selection only use in-app playable streams.
     public var isPlayable: Bool { playableURL != nil }
-    public var isHidden: Bool {
-        if case .hidden = self { return true }
-        return false
-    }
 
     /// Lower sorts first: native and hand-offs (quality decides between them), fallback, unsupported, external, hidden. Links to web pages
     /// (aggregators' summaries, for instance) sort below the streams the user can actually play.

@@ -45,11 +45,6 @@ extension TMDbRatings {
         return parsed
     }
 
-    /// The runtimes alone, as `parseSeasonEpisodes` reads them.
-    public static func parseSeasonRuntimes(_ data: Data) throws -> [Int: Int] {
-        try parseSeasonEpisodes(data).runtimes
-    }
-
     private struct Season: Decodable {
         let episodes: [Episode]?
     }

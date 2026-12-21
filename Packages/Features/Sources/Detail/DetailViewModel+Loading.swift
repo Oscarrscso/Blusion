@@ -83,11 +83,6 @@ extension DetailViewModel {
         await prices
     }
 
-    func refresh() async {
-        await services.posterRatings.refresh()
-        await load()
-    }
-
     private func loadArtwork() async {
         // An artwork handed over by Home, or a lookup that has answered, is never fetched again.
         guard tmdbArtwork == nil, isLoadingArtwork else { return }
@@ -177,15 +172,9 @@ extension DetailViewModel {
         let summarizer = summarizer ?? ReviewConsensusReader.available()
         reviewConsensus = summarizer == nil ? nil : ReviewConsensusReader.cache[key]
         reviewSummaryError = nil
-        reviewedCount = 0
         isSummarizingReviews = reviewConsensus == nil && summarizer != nil && ReviewConsensusReader.texts(sourceReviews) != nil
         defer { if reviewSummaryRequest == request { isSummarizingReviews = false } }
-        let line = await ReviewConsensusReader.line(for: sourceReviews, using: summarizer) { [weak self] scanned, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.reviewSummaryRequest == request else { return }
-                self.reviewedCount = scanned
-            }
-        }
+        let line = await ReviewConsensusReader.line(for: sourceReviews, using: summarizer)
         guard !Task.isCancelled, reviewSummaryRequest == request, key == ReviewConsensusReader.key(for: reviews) else { return }
         reviewConsensus = line
         if line == nil && summarizer != nil && !sourceReviews.isEmpty {
@@ -206,7 +195,6 @@ extension DetailViewModel {
             reviewConsensus = nil
             isSummarizingReviews = false
             reviewSummaryError = nil
-            reviewedCount = 0
         }
         reviews = newReviews
     }

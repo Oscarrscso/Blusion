@@ -350,7 +350,7 @@ private final class BackSwipe: NSObject, UIGestureRecognizerDelegate {
         guard let controller = pushed, let page = controller.viewIfLoaded else { return false }
         let movement = pan.translation(in: page)
         let forward = isRightToLeft ? -movement.x : movement.x
-        guard !isLeaving(controller), BackSwipeRule.mayBegin(forward: forward, vertical: movement.y, fromEdge: startsAtEdge) else { return false }
+        guard !isLeaving(controller), BackSwipeRule.mayBegin(forward: forward, vertical: movement.y) else { return false }
         return startsAtEdge || !isOverScrolledShelf(within: page)
     }
 

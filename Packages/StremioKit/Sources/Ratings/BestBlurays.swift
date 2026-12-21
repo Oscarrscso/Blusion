@@ -2,8 +2,6 @@ import Foundation
 
 /// What Best Blurays (bestblurays.com, a community-edited guide) names as the best release of one film.
 public struct BestBlurayEdition: Sendable, Equatable {
-    /// "The Dark Knight (2008)".
-    public var filmTitle: String
     public var pageURL: URL
     /// The release as the page names it: "WB 4K Blu-ray", "Criterion Blu-ray and UK Dogwoof Blu-ray probably similar".
     public var release: String
@@ -16,12 +14,9 @@ public struct BestBlurayEdition: Sendable, Equatable {
     public var uhdTier: String?
     /// A release the page says is on its way.
     public var upcoming: String?
-    /// The page's own score for the film, out of 5.
-    public var siteRating: Double?
 
-    public init(filmTitle: String, pageURL: URL, release: String, heading: String, updated: String? = nil, videoNotes: String? = nil,
-                uhdTier: String? = nil, upcoming: String? = nil, siteRating: Double? = nil) {
-        self.filmTitle = filmTitle
+    public init(pageURL: URL, release: String, heading: String, updated: String? = nil, videoNotes: String? = nil,
+                uhdTier: String? = nil, upcoming: String? = nil) {
         self.pageURL = pageURL
         self.release = release
         self.heading = heading
@@ -29,7 +24,6 @@ public struct BestBlurayEdition: Sendable, Equatable {
         self.videoNotes = videoNotes
         self.uhdTier = uhdTier
         self.upcoming = upcoming
-        self.siteRating = siteRating
     }
 
     /// True when the best release is a 4K disc.
@@ -200,11 +194,6 @@ public struct BestBluraysClient: Sendable {
             release = tokens[rest]
             rest += 1
         }
-        let rating = markerIndex.flatMap { index -> Double? in
-            before[..<index].suffix(6).reversed().compactMap { token -> Double? in
-                token.wholeMatch(of: /[0-9]\.[0-9]/).flatMap { Double(String($0.output)) }
-            }.first
-        }
         guard !release.isEmpty else { return ParsedFilm(imdbID: imdbID, title: title, edition: nil) }
 
         // Then, until the table of releases: notes, a tier, and anything upcoming.
@@ -239,9 +228,9 @@ public struct BestBluraysClient: Sendable {
             }
         }
         let edition = BestBlurayEdition(
-            filmTitle: title ?? "", pageURL: pageURL, release: release, heading: heading, updated: updated,
+            pageURL: pageURL, release: release, heading: heading, updated: updated,
             videoNotes: notes.isEmpty ? nil : BestBluraysText.sentence(notes),
-            uhdTier: tier.first, upcoming: upcoming.isEmpty ? nil : BestBluraysText.sentence(upcoming), siteRating: rating)
+            uhdTier: tier.first, upcoming: upcoming.isEmpty ? nil : BestBluraysText.sentence(upcoming))
         return ParsedFilm(imdbID: imdbID, title: title, edition: edition)
     }
 }

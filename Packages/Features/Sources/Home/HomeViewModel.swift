@@ -226,17 +226,22 @@ final class HomeViewModel {
         await services.widgets.save(list)
     }
 
-    /// Removes a widget from the layout, as the widgets page does. The change starts from the list as it is saved now, so an edit made
-    /// elsewhere is not saved over. Nothing saved while this layout was customised means it was reset elsewhere: the change is refused,
-    /// and Home shows the automatic layout again. From the automatic layout, the first removal saves the whole layout minus the widget.
-    func removeWidget(sectionID: String) async {
-        guard sections.contains(where: { $0.id == sectionID }) else { return }
+    /// The layout an edit to a shown widget starts from: the list as it is saved now, so an edit made elsewhere is not saved over, or the
+    /// whole automatic layout. Nothing saved while this layout was customised means it was reset elsewhere: the edit is refused (nil), and
+    /// Home shows the automatic layout again.
+    private func widgetsToEdit(for sectionID: String) async -> [HomeWidget]? {
+        guard sections.contains(where: { $0.id == sectionID }) else { return nil }
         let saved = await services.widgets.load()
         guard saved != nil || !isCustomised else {
             await load()
-            return
+            return nil
         }
-        let current = saved ?? sections.map { layoutWidgets[$0.id] ?? $0.widget }
+        return saved ?? sections.map { layoutWidgets[$0.id] ?? $0.widget }
+    }
+
+    /// Removes a widget from the layout, as the widgets page does (see `widgetsToEdit`).
+    func removeWidget(sectionID: String) async {
+        guard let current = await widgetsToEdit(for: sectionID) else { return }
         guard current.contains(where: { $0.id == sectionID }) else {
             await load()
             return
@@ -253,17 +258,10 @@ final class HomeViewModel {
         sections.removeAll { $0.id == sectionID }
     }
 
-    /// Puts a copy of a widget straight after it, as the widgets page does, starting from the list as it is saved now. The copy shows what
-    /// the original shows at once, so nothing is fetched again. Nothing saved while this layout was customised means it was reset
-    /// elsewhere: the change is refused, and Home shows the automatic layout again.
+    /// Puts a copy of a widget straight after it, as the widgets page does (see `widgetsToEdit`). The copy shows what the original shows at
+    /// once, so nothing is fetched again.
     func duplicateWidget(sectionID: String) async {
-        guard sections.contains(where: { $0.id == sectionID }) else { return }
-        let saved = await services.widgets.load()
-        guard saved != nil || !isCustomised else {
-            await load()
-            return
-        }
-        let current = saved ?? sections.map { layoutWidgets[$0.id] ?? $0.widget }
+        guard let current = await widgetsToEdit(for: sectionID) else { return }
         guard let list = WidgetsManagerViewModel.duplicating(sectionID, in: current),
               let index = list.firstIndex(where: { $0.id == sectionID }) else { return }
         isCustomised = true

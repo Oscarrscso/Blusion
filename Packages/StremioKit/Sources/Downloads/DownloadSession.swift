@@ -8,14 +8,12 @@ public final class DownloadSession: NSObject, URLSessionDownloadDelegate, @unche
         public var status: Int
         public var range: String?
         public var validator: String?
-        public var contentType: String?
         public init(_ response: URLResponse?) {
             let http = response as? HTTPURLResponse
             status = http?.statusCode ?? 0
             range = http?.value(forHTTPHeaderField: "Content-Range")
             let etag = http?.value(forHTTPHeaderField: "ETag")
             validator = etag?.hasPrefix("W/") == false ? etag : http?.value(forHTTPHeaderField: "Last-Modified")
-            contentType = http?.value(forHTTPHeaderField: "Content-Type")
         }
     }
     public enum Event: Sendable {

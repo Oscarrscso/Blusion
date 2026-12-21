@@ -19,13 +19,6 @@ enum PlayColour {
         var alpha: Double
     }
 
-    /// A colour in HSB, each component from 0 to 1.
-    struct HSB: Equatable {
-        var hue: Double
-        var saturation: Double
-        var brightness: Double
-    }
-
     /// A colour in OKLab: `lightness` from 0 to 1, `a` and `b` its green–red and blue–yellow axes.
     struct Lab: Equatable {
         var lightness: Double
@@ -66,14 +59,6 @@ enum PlayColour {
     static let minimumLightnessOfButton = 0.42
     /// The contrast a white label keeps on the button: 3:1, enough for large bold text.
     static let minimumLabelContrast = 3.0
-
-    /// The button's colour for the pixels of a poster, or nil when the poster has no colour: its most common colour, made readable under
-    /// the label.
-    static func pick(from pixels: [Pixel]) -> HSB? {
-        guard let colour = mostCommonColour(in: pixels) else { return nil }
-        let button = buttonColour(for: colour)
-        return HSB(red: button.red, green: button.green, blue: button.blue)
-    }
 
     /// The picture's most common colour, as it is in the picture, or nil when it has none. Every coloured pixel counts the same, wherever
     /// it is; see-through pixels (a logo's) are left out.
@@ -207,24 +192,6 @@ enum PlayColour {
                          blue: min(Double(raw[index + 2]) / 255 / alpha, 1), alpha: alpha)
         }
     }
-
-    /// The colour as sRGB components from 0 to 1.
-    static func rgb(_ colour: HSB) -> (red: Double, green: Double, blue: Double) {
-        let sector = (colour.hue - floor(colour.hue)) * 6
-        let chroma = colour.brightness * colour.saturation
-        let secondary = chroma * (1 - abs(sector.truncatingRemainder(dividingBy: 2) - 1))
-        let offset = colour.brightness - chroma
-        let (red, green, blue): (Double, Double, Double)
-        switch Int(sector) % 6 {
-        case 0: (red, green, blue) = (chroma, secondary, 0)
-        case 1: (red, green, blue) = (secondary, chroma, 0)
-        case 2: (red, green, blue) = (0, chroma, secondary)
-        case 3: (red, green, blue) = (0, secondary, chroma)
-        case 4: (red, green, blue) = (secondary, 0, chroma)
-        default: (red, green, blue) = (chroma, 0, secondary)
-        }
-        return (red + offset, green + offset, blue + offset)
-    }
 }
 
 extension PlayColour.Lab {
@@ -248,29 +215,5 @@ extension PlayColour.Lab {
         let green = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
         let blue = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
         return (PlayColour.gamma(red), PlayColour.gamma(green), PlayColour.gamma(blue))
-    }
-}
-
-extension PlayColour.HSB {
-    init(_ pixel: PlayColour.Pixel) {
-        self.init(red: pixel.red, green: pixel.green, blue: pixel.blue)
-    }
-
-    init(red: Double, green: Double, blue: Double) {
-        let high = max(red, green, blue)
-        let range = high - min(red, green, blue)
-        brightness = high
-        saturation = high == 0 ? 0 : range / high
-        if range == 0 {
-            hue = 0
-        } else if high == red {
-            var sector = (green - blue) / range
-            if sector < 0 { sector += 6 }
-            hue = sector / 6
-        } else if high == green {
-            hue = ((blue - red) / range + 2) / 6
-        } else {
-            hue = ((red - green) / range + 4) / 6
-        }
     }
 }

@@ -655,14 +655,6 @@ public actor TraktSync {
         _ = try? await sync()
     }
 
-    /// A fresh sign-in: any pause is over, and everything is read.
-    @discardableResult
-    func signedIn() async throws -> Summary {
-        pause = .none
-        failures = 0
-        return try await sync(force: true)
-    }
-
     /// Signed out: the queue and what was known of Trakt's lists and collection go, so nothing is sent to, or removed because of,
     /// another account. The deletions recorded here stay, so signing in again does not bring removed titles back.
     func signedOut() async {

@@ -57,6 +57,18 @@ struct LayoutMetrics: Equatable, Sendable {
     func circularButtonScale(for group: AppearancePreferences.CornerGroup) -> CGFloat {
         includesCircularButtons ? cornerScale(for: group) : 1
     }
+
+    /// A button's outline in this group: a capsule, or a rounded rectangle once Appearance changes the group's corners.
+    func buttonBorder(for group: AppearancePreferences.CornerGroup) -> ButtonBorderShape {
+        let scale = cornerScale(for: group)
+        return scale == 1 ? .capsule : .roundedRectangle(radius: Theme.Radius.surface * scale)
+    }
+
+    /// A small round button's outline in this group: a circle, unless Appearance's corners shape round buttons too.
+    func roundButtonBorder(for group: AppearancePreferences.CornerGroup) -> ButtonBorderShape {
+        includesCircularButtons ? .roundedRectangle(radius: 22 * cornerScale(for: group)) : .circle
+    }
+
     /// Poster columns of a grid on a phone held upright (Appearance's Columns).
     var phonePosterColumns: Int = 3
     var phoneLandscapePosterColumns: Int = 3
@@ -126,11 +138,7 @@ struct LayoutMetrics: Equatable, Sendable {
     /// The folded width of a TMDb review card on a title page.
     var reviewCardWidth: CGFloat { isRegular ? 340 : 280 }
 
-    /// The gap between a title page's sections.
-    var titleSectionSpacing: CGFloat { Theme.Spacing.xl + Theme.Spacing.l }
-
-    /// Half of the gap between the ratings row and the section after it: the faint line sits in the middle, this far from each side.
-    /// The whole gap is `titleSectionSpacing` plus `Theme.Spacing.s`.
+    /// Half of the gap between two sections of a title page: the faint line sits in the middle, this far from each side.
     var titleRatingsGap: CGFloat { (Theme.Spacing.xl + Theme.Spacing.l + Theme.Spacing.s) / 2 }
 
     /// Other landscape rows keep their own base, so a larger Continue card does not resize them.
@@ -152,26 +160,25 @@ struct LayoutMetrics: Equatable, Sendable {
 
     /// The columns of a poster grid: three on a phone (or Appearance's Columns), as many as fit on a wide screen, at the card size.
     var posterGridColumns: [GridItem] {
-        isRegular
-            ? [GridItem(.adaptive(minimum: (140 * cardScale).rounded(), maximum: (200 * cardScale).rounded()), spacing: cardSpacing,
-                        alignment: .top)]
-            : Array(repeating: GridItem(.flexible(), spacing: cardSpacing, alignment: .top), count: max(1, phonePosterColumns))
+        gridColumns(minimum: 140, maximum: 200, onPhone: max(1, phonePosterColumns))
     }
 
     /// The columns of a grid of 16:9 cards or category tiles: two on a phone, as many as fit on a wide screen.
     var wideGridColumns: [GridItem] {
-        isRegular
-            ? [GridItem(.adaptive(minimum: (240 * cardScale).rounded(), maximum: (340 * cardScale).rounded()), spacing: cardSpacing,
-                        alignment: .top)]
-            : Array(repeating: GridItem(.flexible(), spacing: cardSpacing, alignment: .top), count: 2)
+        gridColumns(minimum: 240, maximum: 340, onPhone: 2)
     }
 
     /// The columns of a grid of square cards.
     var squareGridColumns: [GridItem] {
+        gridColumns(minimum: 150, maximum: 220, onPhone: 3)
+    }
+
+    /// As many columns as fit on a wide screen at the card size, or a phone's own number.
+    private func gridColumns(minimum: CGFloat, maximum: CGFloat, onPhone columns: Int) -> [GridItem] {
         isRegular
-            ? [GridItem(.adaptive(minimum: (150 * cardScale).rounded(), maximum: (220 * cardScale).rounded()), spacing: cardSpacing,
+            ? [GridItem(.adaptive(minimum: (minimum * cardScale).rounded(), maximum: (maximum * cardScale).rounded()), spacing: cardSpacing,
                         alignment: .top)]
-            : Array(repeating: GridItem(.flexible(), spacing: cardSpacing, alignment: .top), count: 3)
+            : Array(repeating: GridItem(.flexible(), spacing: cardSpacing, alignment: .top), count: columns)
     }
 
     @MainActor

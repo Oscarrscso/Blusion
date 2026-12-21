@@ -135,7 +135,7 @@ private struct MPVProperties: @unchecked Sendable {
             case "sub":
                 let details = [forced && named?.localizedCaseInsensitiveContains("forced") != true ? "Forced" : nil,
                                hearingImpaired && named?.range(of: #"\b(sdh|cc)\b"#, options: [.regularExpression, .caseInsensitive]) == nil ? "SDH" : nil,
-                               Self.subtitleLabel(codec)]
+                               MediaTrack.subtitleFormat(codec)]
                 let title = Self.title(named, language: language, id: id, details: details)
                 result.subtitles.append(MediaTrack(id: "s\(id)", title: title, language: language, isDefault: isDefault, isForced: forced,
                                                    isHearingImpaired: hearingImpaired, codec: codec, isExternal: external))
@@ -175,31 +175,7 @@ private struct MPVProperties: @unchecked Sendable {
         default: codec?.uppercased()
         }
         guard let name else { return nil }
-        return channels.map { "\(name) \(channelLayout($0))" } ?? name
-    }
-
-    static func channelLayout(_ count: Int) -> String {
-        switch count {
-        case 1: "mono"
-        case 2: "stereo"
-        case 6: "5.1"
-        case 7: "6.1"
-        case 8: "7.1"
-        default: "\(count) ch"
-        }
-    }
-
-    static func subtitleLabel(_ codec: String?) -> String? {
-        switch codec {
-        case "ass", "ssa": "ASS"
-        case "hdmv_pgs_subtitle": "PGS"
-        case "dvd_subtitle": "VobSub"
-        case "dvb_subtitle": "DVB"
-        case "subrip", "srt": "SRT"
-        case "webvtt": "WebVTT"
-        case "mov_text": "Text"
-        default: nil
-        }
+        return channels.map { "\(name) \(MediaTrack.channelLayout($0))" } ?? name
     }
 }
 
@@ -752,7 +728,7 @@ public final class MPVBackend: FallbackBackend {
         stats.audioCodec = read.string("audio-codec") ?? read.string("current-tracks/audio/codec")
         if let channels = read.int("audio-params/channel-count") {
             let rate = read.int("audio-params/samplerate").map { ", \(Double($0) / 1000) kHz" } ?? ""
-            stats.audioChannels = "\(MPVProperties.channelLayout(channels))\(rate)"
+            stats.audioChannels = "\(MediaTrack.channelLayout(channels))\(rate)"
         }
         #if targetEnvironment(macCatalyst)
         let encodedAudio = nativeAudio?.isReady == true
@@ -762,7 +738,7 @@ public final class MPVBackend: FallbackBackend {
         if encodedAudio {
             stats.audioOutput = "E-AC-3 (AVPlayer, compressed)"
         } else if let out = read.int("audio-out-params/channel-count") {
-            stats.audioOutput = "PCM \(MPVProperties.channelLayout(out)) (\(read.string("current-ao") ?? "audiounit"))"
+            stats.audioOutput = "PCM \(MediaTrack.channelLayout(out)) (\(read.string("current-ao") ?? "audiounit"))"
         }
         let profile = (read.string("current-tracks/audio/codec-profile") ?? "").lowercased()
         // FFmpeg names the object formats in the profile: "Dolby TrueHD + Dolby Atmos", "DTS-HD MA + DTS:X".

@@ -60,10 +60,6 @@ private struct SnapshotCard: View {
     /// The name's ink: a ballpoint blue.
     private static let ink = Color(red: 0.12, green: 0.16, blue: 0.36)
 
-    private var still: URL? {
-        PosterQuality.landscape(item.background) ?? MetahubArtwork.background(imdbID: item.id) ?? PosterQuality.poster(for: item)
-    }
-
     /// A number of the photo's own, the same each time, for its lean and its tape.
     private var seed: Int { item.identity.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } }
 
@@ -108,7 +104,7 @@ private struct SnapshotCard: View {
         Color.clear
             .frame(width: width, height: height)
             .overlay {
-                ArtworkImage(url: still, title: item.name, maxPixelSize: min((width * displayScale).rounded(.up), 1200))
+                ArtworkImage(url: PosterQuality.still(for: item), title: item.name, maxPixelSize: min((width * displayScale).rounded(.up), 1200))
             }
             .clipped()
             .modifier(UndevelopedFilm(isDeveloped: isDeveloped, isActive: !isSettled))

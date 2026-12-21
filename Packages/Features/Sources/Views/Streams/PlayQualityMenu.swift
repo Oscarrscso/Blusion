@@ -34,6 +34,44 @@ struct PlayQualityMenuItems: View {
     }
 }
 
+/// What Play on a title's page and its hold menu do. The page's episodes use the same choices in their own menus.
+struct TitlePlayActions {
+    let play: (StreamRequest) -> Void
+    let showStreamSelector: (StreamRequest) -> Void
+    let playWithInfuse: (StreamRequest) -> Void
+    /// Highest Quality, Data Saver or Ultra Saver: the best stream at that quality starts.
+    let playAtQuality: (StreamRequest, PlayQuality) -> Void
+    /// The page sends the download to Blusion or Infuse, as Settings → Downloads says.
+    let startDownload: (StreamRequest) -> Void
+}
+
+/// Play's hold menu on a title's page. Download is left out while the title downloads and once it has.
+struct TitlePlayMenuItems: View {
+    let request: StreamRequest
+    let disc: BestDiscFormat?
+    let canDownload: Bool
+    let actions: TitlePlayActions
+
+    var body: some View {
+        Button("Play with Infuse", systemImage: "play.rectangle.on.rectangle") {
+            Haptics.play(.buttons)
+            actions.playWithInfuse(request)
+        }
+        Button("Stream Selector", systemImage: "arrow.up.right.square") {
+            Haptics.play(.buttons)
+            actions.showStreamSelector(request)
+        }
+        PlayQualityMenuItems(disc: disc) { actions.playAtQuality(request, $0) }
+        if canDownload {
+            Divider()
+            Button("Download", systemImage: "arrow.down.circle") {
+                Haptics.play(.buttons)
+                actions.startDownload(request)
+            }
+        }
+    }
+}
+
 /// The same choices for a menu built in UIKit (an episode's card in landscape), as an inline section, so the menu draws the divider.
 @MainActor
 enum PlayQualityMenu {

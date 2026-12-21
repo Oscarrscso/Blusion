@@ -64,6 +64,5 @@ public extension IMDbDataset {
 public enum IMDbAttribution {
     public static let notice = "Information courtesy of IMDb (https://www.imdb.com)."
     public static let terms = "IMDb ratings are used for personal, non-commercial purposes only, under IMDb's conditions of use."
-    public static let url = URL(string: "https://www.imdb.com")
     public static let termsURL = URL(string: "https://developer.imdb.com/non-commercial-datasets/")
 }

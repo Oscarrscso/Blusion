@@ -17,8 +17,6 @@ struct ReviewConsensus: Sendable, Equatable {
     }
 
     /// "Praised for its performances and cinematography. Common complaints: its slow pacing and its ending." Nil when there is neither.
-    var text: String? { text(reviewCount: 2) }
-
     func text(reviewCount: Int) -> String? {
         if let paragraph { return paragraph }
         var sentences: [String] = []
@@ -71,13 +69,6 @@ struct ReviewConsensus: Sendable, Equatable {
 /// Sums up what a title's reviews say. Nil when there are no supported points, the reading fails, or there is no model.
 protocol ReviewSummarizing: Sendable {
     func consensus(of reviews: [String]) async -> ReviewConsensus?
-    func consensus(of reviews: [String], progress: @escaping @Sendable (Int, Int) -> Void) async -> ReviewConsensus?
-}
-
-extension ReviewSummarizing {
-    func consensus(of reviews: [String], progress: @escaping @Sendable (Int, Int) -> Void) async -> ReviewConsensus? {
-        await consensus(of: reviews)
-    }
 }
 
 enum ReviewConsensusReader {
@@ -107,12 +98,11 @@ enum ReviewConsensusReader {
     }
 
     /// A line is cached only after the whole input has been read, and never after cancellation or a failed pass.
-    @MainActor static func line(for reviews: [TMDbReview], using summarizer: (any ReviewSummarizing)?,
-                                progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> String? {
+    @MainActor static func line(for reviews: [TMDbReview], using summarizer: (any ReviewSummarizing)?) async -> String? {
         guard !Task.isCancelled, let summarizer, let texts = texts(reviews) else { return nil }
         let key = key(for: reviews)
         if let cached = cache[key] { return cached }
-        guard let consensus = await summarizer.consensus(of: texts, progress: progress), !Task.isCancelled else { return nil }
+        guard let consensus = await summarizer.consensus(of: texts), !Task.isCancelled else { return nil }
         let line: String?
         if let paragraph = consensus.paragraph {
             // The pipeline has already checked its evidence while reading each chunk; do not scan the entire corpus again.
@@ -148,10 +138,6 @@ enum ReviewConsensusReader {
 struct ModelReviewSummarizer: ReviewSummarizing {
     func consensus(of reviews: [String]) async -> ReviewConsensus? {
         await ReviewSummaryPipeline(generator: ModelReviewThemeGenerator()).consensus(of: reviews)
-    }
-
-    func consensus(of reviews: [String], progress: @escaping @Sendable (Int, Int) -> Void) async -> ReviewConsensus? {
-        await ReviewSummaryPipeline(generator: ModelReviewThemeGenerator()).consensus(of: reviews, progress: progress)
     }
 }
 

@@ -55,8 +55,6 @@ public struct AppServices: Sendable {
     public let traktAccount: TraktAccount
     /// The one Trakt client: public reads with the client ID, signed-in reads through `traktAccount`, browse pages cached.
     public let trakt: TraktClient
-    /// False in a Mac build that the system keeps away from the Keychain: addon links and credentials are then in a private file.
-    let secretsInKeychain: Bool
 
     public init(registry: AddonRegistry, client: AddonClient, browse: BrowseService? = nil, streams: StreamService? = nil,
                 subtitles: SubtitleService? = nil, settings: (any SettingsStore)? = nil, progress: (any ProgressStore)? = nil,
@@ -64,7 +62,7 @@ public struct AppServices: Sendable {
                 aetherEngineLinked: Bool = false, decodesAV1InHardware: Bool = false,
                 widgets: (any WidgetStore)? = nil, widgetContent: WidgetContentService? = nil, posterRatings: PosterRatingsStore? = nil,
                 handoffs: (any HandoffStore)? = nil, searchHistory: (any SearchHistoryStore)? = nil, traktAccount: TraktAccount? = nil,
-                trakt: TraktClient? = nil, secretsInKeychain: Bool = true,
+                trakt: TraktClient? = nil,
                 traktSyncState: (any TraktSyncStateStore)? = nil, syncSchedulesItself: Bool = false,
                 addonSpeed: (any AddonSpeedStore)? = nil,
                 widgetShuffle: (any WidgetShuffleStore)? = nil, downloads: DownloadManager? = nil, sharedFolder: SharedFolder? = nil) {
@@ -73,7 +71,7 @@ public struct AppServices: Sendable {
                   fallbackEngineLinked: fallbackEngineLinked, aetherEngineLinked: aetherEngineLinked,
                   decodesAV1InHardware: decodesAV1InHardware, widgets: widgets, widgetContent: widgetContent,
                   posterRatings: posterRatings, handoffs: handoffs, searchHistory: searchHistory, traktAccount: traktAccount,
-                  trakt: trakt, secretsInKeychain: secretsInKeychain, bestBlurays: nil, traktSyncState: traktSyncState,
+                  trakt: trakt, bestBlurays: nil, traktSyncState: traktSyncState,
                   syncSchedulesItself: syncSchedulesItself, heroMeta: nil, addonSpeed: addonSpeed, speedTester: nil,
                   widgetShuffle: widgetShuffle, downloads: downloads, sharedFolder: sharedFolder)
     }
@@ -84,7 +82,7 @@ public struct AppServices: Sendable {
          aetherEngineLinked: Bool = false, decodesAV1InHardware: Bool = false,
          widgets: (any WidgetStore)? = nil, widgetContent: WidgetContentService? = nil, posterRatings: PosterRatingsStore? = nil,
          handoffs: (any HandoffStore)? = nil, searchHistory: (any SearchHistoryStore)? = nil, traktAccount: TraktAccount? = nil,
-         trakt: TraktClient? = nil, secretsInKeychain: Bool = true, bestBlurays: BestBluraysClient?,
+         trakt: TraktClient? = nil, bestBlurays: BestBluraysClient?,
          traktSyncState: (any TraktSyncStateStore)? = nil, syncSchedulesItself: Bool = false, heroMeta: HeroMetaStore? = nil,
          addonSpeed: (any AddonSpeedStore)? = nil, speedTester: AddonSpeedTester? = nil,
          widgetShuffle: (any WidgetShuffleStore)? = nil, downloads: DownloadManager? = nil, sharedFolder: SharedFolder? = nil) {
@@ -128,6 +126,5 @@ public struct AppServices: Sendable {
         self.fallbackEngineLinked = fallbackEngineLinked
         self.aetherEngineLinked = aetherEngineLinked
         self.decodesAV1InHardware = decodesAV1InHardware
-        self.secretsInKeychain = secretsInKeychain
     }
 }

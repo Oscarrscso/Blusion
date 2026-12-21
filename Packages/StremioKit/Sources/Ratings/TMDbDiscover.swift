@@ -91,17 +91,11 @@ struct TMDbDiscoverEntry: Sendable, Equatable {
         }
 
         var entry: TMDbDiscoverEntry? {
-            guard let id, id > 0, let heading = Self.text(title) ?? Self.text(name) else { return nil }
-            return TMDbDiscoverEntry(tmdbID: id, title: heading, overview: Self.text(overview) ?? "", posterPath: posterPath,
-                                     backdropPath: backdropPath, date: Self.text(releaseDate) ?? Self.text(firstAirDate),
+            guard let id, id > 0, let heading = title?.nonBlank ?? name?.nonBlank else { return nil }
+            return TMDbDiscoverEntry(tmdbID: id, title: heading, overview: overview?.nonBlank ?? "", posterPath: posterPath,
+                                     backdropPath: backdropPath, date: releaseDate?.nonBlank ?? firstAirDate?.nonBlank,
                                      genreIDs: genreIDs ?? [], voteAverage: voteAverage, voteCount: voteCount,
-                                     originalLanguage: Self.text(originalLanguage))
-        }
-
-        /// The value trimmed, or nil when it is missing or blank.
-        private static func text(_ value: String?) -> String? {
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed?.isEmpty == false ? trimmed : nil
+                                     originalLanguage: originalLanguage?.nonBlank)
         }
     }
 }

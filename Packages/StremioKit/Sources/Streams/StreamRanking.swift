@@ -9,18 +9,21 @@ public struct RankedStream: Sendable, Equatable, Identifiable {
     /// Other addons that offered the same file.
     public var alsoProvidedBy: [AddonSummary]
     public let quality: StreamQuality
+    public let cacheStatus: StreamCacheStatus
     public let container: MediaContainer?
     public let route: PlaybackRoute
     public let addonIndex: Int
     public let indexInAddon: Int
 
     public init(id: String, stream: AddonStream, addon: AddonSummary, alsoProvidedBy: [AddonSummary] = [], quality: StreamQuality,
-                container: MediaContainer? = nil, route: PlaybackRoute, addonIndex: Int = 0, indexInAddon: Int = 0) {
+                cacheStatus: StreamCacheStatus? = nil, container: MediaContainer? = nil, route: PlaybackRoute, addonIndex: Int = 0,
+                indexInAddon: Int = 0) {
         self.id = id
         self.stream = stream
         self.addon = addon
         self.alsoProvidedBy = alsoProvidedBy
         self.quality = quality
+        self.cacheStatus = cacheStatus ?? StreamAvailability.cacheStatus(for: stream)
         self.container = container
         self.route = route
         self.addonIndex = addonIndex
@@ -32,8 +35,8 @@ public struct RankedStream: Sendable, Equatable, Identifiable {
 
     /// The same stream with another route: what the picker would do with it in Blusion's own player, for instance.
     public func rerouted(_ route: PlaybackRoute) -> RankedStream {
-        RankedStream(id: id, stream: stream, addon: addon, alsoProvidedBy: alsoProvidedBy, quality: quality, container: container, route: route,
-                     addonIndex: addonIndex, indexInAddon: indexInAddon)
+        RankedStream(id: id, stream: stream, addon: addon, alsoProvidedBy: alsoProvidedBy, quality: quality, cacheStatus: cacheStatus,
+                     container: container, route: route, addonIndex: addonIndex, indexInAddon: indexInAddon)
     }
 }
 

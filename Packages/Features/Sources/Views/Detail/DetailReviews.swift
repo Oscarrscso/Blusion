@@ -17,7 +17,6 @@ struct DetailReviews: View {
     /// What the reviews praise and complain about, from their text, under the heading.
     var consensus: String?
     var isSummarizing = false
-    var reviewedCount = 0
     var summaryError: String?
     /// Called only while visible; the view task cancels inference when hidden or removed.
     var onRequestSummary: (() async -> Void)?

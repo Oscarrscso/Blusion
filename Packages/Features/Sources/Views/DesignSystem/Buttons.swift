@@ -71,9 +71,8 @@ private struct PrimaryActionButton: View {
                 .glassHover(ScaledCapsule(scale: metrics.cornerScale(for: .playButton)))
         }
         .finishedButtonStyle(glass, finish: appearance.buttonFinish, fill: solidFill ?? (.white, .black))
-        .buttonBorderShape(metrics.cornerScale(for: .playButton) == 1 ? .capsule
-            : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .playButton)))
-        .buttonOutline(playBorderShape)
+        .buttonBorderShape(metrics.buttonBorder(for: .playButton))
+        .buttonOutline(metrics.buttonBorder(for: .playButton))
         .controlSize(.large)
         .frame(height: CircleActionButton.diameter)
         #else
@@ -86,18 +85,13 @@ private struct PrimaryActionButton: View {
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
         }
         .finishedButtonStyle(glass, finish: appearance.buttonFinish, fill: solidFill ?? (.white, .black))
-        .buttonBorderShape(metrics.cornerScale(for: .playButton) == 1 ? .capsule
-            : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .playButton)))
-        .buttonOutline(playBorderShape)
+        .buttonBorderShape(metrics.buttonBorder(for: .playButton))
+        .buttonOutline(metrics.buttonBorder(for: .playButton))
         // A main action is one size up from the controls around it.
         .controlSize(controlSize == .regular ? .large : controlSize)
         .pointerFeedback()
         #endif
         }
-    }
-
-    private var playBorderShape: ButtonBorderShape {
-        metrics.cornerScale(for: .playButton) == 1 ? .capsule : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .playButton))
     }
 
     /// Play's own fill: solid white or the accent when Appearance sets one (Colour → Play button), with dark or light text to suit;
@@ -226,6 +220,13 @@ extension View {
     /// nothing, the label alone (Flat). For buttons only; panels and indicators keep their glass.
     func buttonSurface(_ glass: Glass = .regular, in shape: some Shape) -> some View {
         modifier(ButtonSurface(glass: glass, shape: shape))
+    }
+
+    /// A player control's glass, hit area and pointer highlight, all in one shape. `radius` is the control's own; `scale` is Appearance's.
+    func playerControlSurface(radius: CGFloat, scale: CGFloat) -> some View {
+        buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: scale))
+            .contentShape(ScaledCapsule(scale: scale))
+            .pointerInteraction(cornerRadius: radius * scale)
     }
 
     /// Makes an icon button the system's round Liquid Glass button, the one the navigation bar draws.

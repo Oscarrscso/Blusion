@@ -16,9 +16,6 @@ public final class TraktBrowserViewModel {
     public enum ListScope: String, CaseIterable, Identifiable, Sendable {
         case popular = "Popular", trending = "Trending", mine = "My Lists", liked = "Liked Lists"
         public var id: String { rawValue }
-
-        /// True when Trakt only answers a signed-in user.
-        public var needsSignIn: Bool { self == .mine || self == .liked }
     }
 
     public enum Phase: Equatable, Sendable {

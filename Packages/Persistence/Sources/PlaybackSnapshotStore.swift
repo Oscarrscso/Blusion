@@ -75,8 +75,7 @@ public actor FilePlaybackSnapshotStore: PlaybackSnapshotStore {
 }
 #endif
 
-/// The snapshot store of the app as it is running, and the calls the player and the picker make on it. The file store by default;
-/// the launch code and tests set `store` to another one (a preview lens, a test's memory).
+/// The snapshot store of the app as it is running, which the player and the picker use unless they are given another one.
 public enum PlaybackSession {
     nonisolated(unsafe) public static var store: any PlaybackSnapshotStore = {
         #if canImport(Darwin)
@@ -85,28 +84,4 @@ public enum PlaybackSession {
         InMemoryPlaybackSnapshotStore()
         #endif
     }()
-
-    /// Saves the whole session, replacing whatever was there.
-    public static func save(_ snapshot: PlaybackSnapshot) async {
-        try? await store.save(snapshot)
-    }
-
-    /// The saved session, used by the picker's restore.
-    public static func load() async -> PlaybackSnapshot? {
-        await store.load()
-    }
-
-    /// Refreshes the saved session with the live player's current state, keeping its stream identity. `identity` guards against a
-    /// player for another title writing over the one session: only the session's own player refreshes it.
-    public static func refresh(_ saveState: PlaybackSaveState, for identity: String? = nil) async {
-        guard var snapshot = await store.load() else { return }
-        if let identity, snapshot.request.identity != identity { return }
-        snapshot.apply(saveState)
-        try? await store.save(snapshot)
-    }
-
-    /// Sets the session aside: an explicit close, or a sensible completion. Never a backgrounding, where the session goes on.
-    public static func clear() async {
-        await store.clear()
-    }
 }

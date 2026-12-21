@@ -38,8 +38,6 @@ enum Theme {
     static let barButtonDiameter: CGFloat = 44
     /// Vertical gap between rows on a phone browse screen. Adaptive screens read `LayoutMetrics.shelfSpacing`.
     static let rowSpacing: CGFloat = 28
-    /// Gap between cards in a row or a grid on a phone. Adaptive screens read `LayoutMetrics.cardSpacing`.
-    static let cardSpacing: CGFloat = 12
 
     /// The TV app's page: pure black, edge to edge. Appearance's Background can choose another (`AppearancePreferences.pageBackground`).
     static let background = Color.black
@@ -81,49 +79,33 @@ enum Theme {
     ///
     /// A view names a role below when one fits what it draws (a card's title, a meta line), and otherwise a step of the scale. It does
     /// not write `.font(.footnote)` or `.font(.subheadline.weight(.semibold))` itself, so a size or weight is retuned here, once.
-    /// A further trait chains on: `Theme.Typography.small.monospacedDigit()`.
+    /// A further trait chains on: `Theme.Typography.medium.monospacedDigit()`.
     enum Typography {
         // MARK: Scale
-        // Five sizes, each plain and strong (semibold), and the headline. Roles are built from these.
+        // The steps that views draw as plain fonts. `Token` below has the whole scale, for `appFont`.
 
         /// Reading text in a panel or a list row.
         static let large = Font.body
         static let largeStrong = Font.body.weight(.semibold)
-        /// The name of a row or a panel, and a button's label.
-        static let headline = Font.headline
         /// The app's everyday text: copy, a control's label, a row's value.
         static let medium = Font.subheadline
         static let mediumStrong = Font.subheadline.weight(.semibold)
         /// Secondary lines: metadata, notes, a status.
-        static let small = Font.footnote
         static let smallStrong = Font.footnote.weight(.semibold)
         /// The line under something, and small symbols.
         static let caption = Font.caption
         static let captionStrong = Font.caption.weight(.semibold)
         /// The smallest type: badges and eyebrows.
-        static let micro = Font.caption2
         static let microStrong = Font.caption2.weight(.semibold)
 
         // MARK: Roles
 
-        /// A shelf header: "Continue Watching", "Season 2". Headings draw through `headingStyle()`, which Appearance can restyle.
-        static let shelfTitle = Font.title2.bold()
         /// The title under a card, and a row title.
         static let cardTitle = smallStrong
         /// The grey line under a card title: "S2, E5 · 21 min left".
         static let cardSubtitle = caption
         /// The small grey caps above an episode title: "EPISODE 5". Apply `.textCase(.uppercase)` too.
         static let eyebrow = microStrong
-        /// A screen's large title ("Search", "Library") when it draws its own.
-        static let largeTitle = Font.largeTitle.bold()
-        /// The name of a title on its own page when there is no logo artwork.
-        static let heroTitle = Font.system(.largeTitle, design: .default, weight: .bold)
-        /// The single grey line under a title's name: "Drama · 2008 · 2 hr 32 min".
-        static let metaLine = small
-        /// Body copy such as a synopsis.
-        static let body = medium
-        /// A label inside a button.
-        static let button = headline
 
         /// One step of type, so a view can ask for it by role (display, interface, or reading) instead of a fixed face.
         enum Token {

@@ -24,8 +24,6 @@ final class DiscoverViewModel {
             self.id = id
             self.type = type
         }
-
-        var identity: String { "\(type)/\(id)" }
     }
 
     static let windowSize = 24
@@ -34,7 +32,6 @@ final class DiscoverViewModel {
     private static let imdbBatchSize = 6
     private static let discoverPageSize = 20
 
-    private(set) var sources: [CatalogSource] = []
     /// Nil combines movies and series.
     private(set) var selectedType: String?
     private(set) var selectedGenre: String?
@@ -55,12 +52,7 @@ final class DiscoverViewModel {
 
     /// The year span as a filter chip words it, the same as the Library's chips ("1990–1999"); nil when no span is set.
     var yearSpanLabel: String? {
-        switch (minimumYear, maximumYear) {
-        case let (low?, high?): low == high ? "\(low)" : "\(low)–\(high)"
-        case let (low?, nil): "From \(low)"
-        case let (nil, high?): "Until \(high)"
-        case (nil, nil): nil
-        }
+        minimumYear == nil && maximumYear == nil ? nil : LibraryFiltering.yearSpanLabel(from: minimumYear, to: maximumYear)
     }
 
     private let services: AppServices
@@ -115,8 +107,6 @@ final class DiscoverViewModel {
         return text.split(whereSeparator: { !$0.isLetter }).contains { orderWords.contains($0) }
     }
 
-    var hasSources: Bool { true }
-
     /// Sort and filter the loaded titles locally using the same rules as a catalog's See All page. Under a rating threshold or Top Rated,
     /// each title's scores come from the rating store, and a view reading this draws again as each one arrives.
     var visibleItems: [MetaPreview] {
@@ -129,8 +119,6 @@ final class DiscoverViewModel {
 
     /// Discover's content types on both platforms.
     var types: [String] { ["movie", "series"] }
-
-    var visibleSources: [CatalogSource] { sources }
 
     /// Starts the initial load without touching addon catalogs.
     func loadSources() async {

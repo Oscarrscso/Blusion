@@ -65,26 +65,7 @@ struct PlayerOptionsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text((tab ?? .subtitles).title)
-                    .appFont(.headline)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                Button { Haptics.play(.playerControls); close() } label: {
-                    Image(systemName: "xmark").frame(width: 32, height: 32)
-                }
-                .buttonStyle(.hoverGlass)
-                .buttonBorderShape(metrics.includesCircularButtons ? .roundedRectangle(radius: 22 * metrics.circularButtonScale(for: .playerControls)) : .circle)
-                #if !targetEnvironment(macCatalyst)
-                .keyboardShortcut(.escape, modifiers: [])
-                #endif
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("player.panel.close")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            PlayerPanelHeader(closeID: "player.panel.close", onClose: close) { PlayerPanelTitle(text: (tab ?? .subtitles).title) }
             Divider()
             GeometryReader { viewport in
                 ScrollViewReader { proxy in
@@ -121,10 +102,7 @@ struct PlayerOptionsPanel: View {
                 }
             }
         }
-        .clipShape(.rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .glassEffect(.regular.tint(.black.opacity(0.32)), in: .rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .foregroundStyle(.white)
-        .tint(.white)
+        .modifier(PlayerPanelSurface())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("player.panel")
     }

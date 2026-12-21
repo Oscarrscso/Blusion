@@ -21,8 +21,8 @@ public enum TorBoxCache: Sendable, Equatable {
         guard namesTorBox(text) else { return nil }
         // The marks are read as single scalars, so the emoji form ("⚡️", with its variation selector) counts too.
         let scalars = text.unicodeScalars
-        if scalars.contains("\u{23F3}") || matches(notCachedMark, in: text) { return .notCached }
-        if scalars.contains("\u{26A1}") || text.contains("TB+") || matches(cachedMark, in: text) { return .cached }
+        if scalars.contains("\u{23F3}") || StreamDelivery.matches(notCachedMark, in: text) { return .notCached }
+        if scalars.contains("\u{26A1}") || text.contains("TB+") || StreamDelivery.matches(cachedMark, in: text) { return .cached }
         return nil
     }
 
@@ -30,14 +30,8 @@ public enum TorBoxCache: Sendable, Equatable {
     /// name "TorBox" counts unless another service's tag is there: "☁️ RD · TorBox Search" is a Real-Debrid stream an addon of that
     /// name found.
     private static func namesTorBox(_ text: String) -> Bool {
-        let range = NSRange(text.startIndex..., in: text)
-        let tagged = tag?.matches(in: text, range: range).contains { match in
-            guard let found = Range(match.range, in: text) else { return false }
-            let before = text[..<found.lowerBound].reversed().first { !$0.isWhitespace }
-            return !(before.map { $0.isNumber || $0 == "." || $0 == "," } ?? false)
-        } ?? false
-        if tagged { return true }
-        return matches(name, in: text) && !matches(otherService, in: text)
+        if StreamDelivery.hasTag(tag, in: text) { return true }
+        return StreamDelivery.matches(name, in: text) && !StreamDelivery.matches(otherService, in: text)
     }
 
     private static let tag = try? NSRegularExpression(pattern: #"(?<![A-Za-z0-9])TR?B(?![A-Za-z0-9])"#)
@@ -46,8 +40,4 @@ public enum TorBoxCache: Sendable, Equatable {
     private static let notCachedMark = try? NSRegularExpression(
         pattern: #"\b(uncached|not cached|tb download)\b|\bcached\s*:\s*(no|false)\b"#, options: .caseInsensitive)
     private static let cachedMark = try? NSRegularExpression(pattern: #"\bcached\b"#, options: .caseInsensitive)
-
-    private static func matches(_ expression: NSRegularExpression?, in text: String) -> Bool {
-        expression?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
-    }
 }

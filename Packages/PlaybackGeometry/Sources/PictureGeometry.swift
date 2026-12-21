@@ -99,22 +99,6 @@ public struct PictureGeometry: Equatable, Sendable {
                              height: pictureHeight / min(screenHeight, screenWidth / fullRatio))
     }
 
-    /// Maps a point in original `source` coordinates to display (`bounds`) coordinates.
-    public func displayPoint(forSource point: CGPoint) -> CGPoint {
-        guard sourceRect.width > 0, sourceRect.height > 0 else { return .zero }
-        let scaleX = content.width / sourceRect.width
-        let scaleY = content.height / sourceRect.height
-        return CGPoint(x: picture.minX + point.x * scaleX, y: picture.minY + point.y * scaleY)
-    }
-
-    /// Maps a point in display (`bounds`) coordinates back to original `source` coordinates.
-    public func sourcePoint(forDisplay point: CGPoint) -> CGPoint {
-        guard content.width > 0, content.height > 0 else { return .zero }
-        let scaleX = content.width / sourceRect.width
-        let scaleY = content.height / sourceRect.height
-        return CGPoint(x: (point.x - picture.minX) / scaleX, y: (point.y - picture.minY) / scaleY)
-    }
-
     /// Calculates the source content rectangle strictly from the video's own dimensions, pixel aspect ratio,
     /// optional clean aperture, and target movie aspect ratio. Screen dimensions never enter this calculation.
     public static func sourceCropRect(source: CGSize, pixelAspectRatio: Double = 1, cleanAperture: CGRect? = nil,

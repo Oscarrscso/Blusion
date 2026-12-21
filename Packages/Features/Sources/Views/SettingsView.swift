@@ -30,7 +30,6 @@ struct SettingsView: View {
     let aetherEngineLinked: Bool
     @Environment(\.isPhoneLandscape) private var isPhoneLandscape
     @Environment(\.minimumPageMargin) private var minimumPageMargin
-    @Environment(LandscapeTabBarState.self) private var landscapeTabs: LandscapeTabBarState?
     @Environment(AppRouter.self) private var router
     /// Ghost mode, kept between launches (see `GhostMode`). Pulling the page down past the lock distance switches it, as the player's
     /// drag down locks 2× (`GhostModePullRules`).
@@ -356,7 +355,7 @@ struct SettingsView: View {
         case .streams: StreamsSettingsPage(model: model, services: services)
         case .player: PlayerSettingsPage(model: model, aetherEngineLinked: aetherEngineLinked)
         case .downloads: DownloadSettingsPage(services: services)
-        case .appearance: AppearanceSettingsPage(model: model)
+        case .appearance: AppearanceSettingsPage()
         case .widgets: WidgetsManagerView(services: services, startsHidden: true)
         case .haptics:
             #if targetEnvironment(macCatalyst)

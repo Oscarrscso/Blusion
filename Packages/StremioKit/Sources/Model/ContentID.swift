@@ -62,16 +62,6 @@ public struct ContentID: Sendable, Hashable, CustomStringConvertible {
         return nil
     }
 
-    /// The id prefix before the first colon, if any (`mock` in `mock:movie1`).
-    public var prefix: String? {
-        guard let index = raw.firstIndex(of: ":") else { return nil }
-        return String(raw[..<index])
-    }
-
-    public static func episodeID(series: String, season: Int, episode: Int) -> String {
-        "\(series):\(season):\(episode)"
-    }
-
     private static func isIMDb(_ text: String) -> Bool {
         guard text.hasPrefix("tt"), text.count > 2 else { return false }
         return text.dropFirst(2).allSatisfy(\.isASCIIDigit)

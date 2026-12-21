@@ -26,21 +26,6 @@ enum SearchScope: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// One row of the suggestions shown while typing: a recent search, a title or a person.
-enum SearchSuggestion: Identifiable, Hashable, Sendable {
-    case recent(String)
-    case media(MetaPreview)
-    case person(TMDbTitlePerson)
-
-    var id: String {
-        switch self {
-        case .recent(let term): "recent/\(term.lowercased())"
-        case .media(let item): "media/\(item.identity)"
-        case .person(let person): "person/\(person.id)"
-        }
-    }
-}
-
 struct SearchResultFilter: Equatable, Sendable {
     enum Sort: String, CaseIterable, Identifiable, Sendable {
         case relevance, rating, newest

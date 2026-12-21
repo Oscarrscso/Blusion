@@ -177,8 +177,7 @@ struct WidgetEditorView: View {
                         .pointerFeedback()
                 }
                 .finishedProminentButtonStyle(appearance.buttonFinish)
-                .buttonBorderShape(metrics.cornerScale(for: .actionButtons) == 1
-                    ? .capsule : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .actionButtons)))
+                .buttonBorderShape(metrics.buttonBorder(for: .actionButtons))
                 .controlSize(.small)
                 .accessibilityIdentifier("widgetEditor.save")
             }

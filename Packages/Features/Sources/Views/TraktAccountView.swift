@@ -116,7 +116,7 @@ struct TraktAccountView: View {
             if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin || Task.isCancelled {
                 model.cancelSignIn()
             } else {
-                model.authenticationFailed(error)
+                model.authenticationFailed()
             }
         }
     }

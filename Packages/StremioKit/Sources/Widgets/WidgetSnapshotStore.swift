@@ -7,22 +7,6 @@ public protocol WidgetSnapshotStore: Sendable {
     func clear() async
 }
 
-/// Snapshots that last as long as the process. Tests use it; the app uses `FileWidgetSnapshotStore`.
-public actor InMemoryWidgetSnapshotStore: WidgetSnapshotStore {
-    private var snapshots: [WidgetSource: [MetaPreview]] = [:]
-
-    public init() {}
-
-    public func items(for source: WidgetSource) async -> [MetaPreview]? { source.requiresAccount ? nil : snapshots[source] }
-
-    public func save(_ items: [MetaPreview], for source: WidgetSource) async {
-        guard !source.requiresAccount else { snapshots[source] = nil; return }
-        snapshots[source] = items
-    }
-
-    public func clear() async { snapshots = [:] }
-}
-
 /// One small JSON file per source in `directory` (created on demand), named by a stable hash of the source.
 /// Keeps at most 60 files (the least recently written go first) and at most 40 items per file. Unreadable files read as nil.
 public actor FileWidgetSnapshotStore: WidgetSnapshotStore {

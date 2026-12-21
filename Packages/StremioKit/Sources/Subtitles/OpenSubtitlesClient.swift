@@ -37,7 +37,6 @@ public struct OpenSubtitlesResult: Sendable, Equatable, Identifiable {
     public let isMachineTranslated: Bool
     /// OpenSubtitles matched this file's hash, so the subtitle was made for this exact release.
     public let matchesHash: Bool
-    public let format: String?
 
     /// nil for a result without a file: nothing can be downloaded from it.
     fileprivate init?(item: SearchItem) {
@@ -52,7 +51,6 @@ public struct OpenSubtitlesResult: Sendable, Equatable, Identifiable {
         self.isForeignPartsOnly = attributes.foreign_parts_only ?? false
         self.isMachineTranslated = (attributes.machine_translated ?? false) || (attributes.ai_translated ?? false)
         self.matchesHash = attributes.moviehash_match ?? false
-        self.format = attributes.format
     }
 }
 
@@ -292,7 +290,6 @@ private struct SearchAttributes: Decodable {
     let machine_translated: Bool?
     let ai_translated: Bool?
     let moviehash_match: Bool?
-    let format: String?
     let files: [SearchFile]?
 }
 

@@ -113,11 +113,11 @@ struct DescribedSearchService: Sendable {
         func select(_ part: [AISearchCandidate]) async throws -> [MetaPreview] {
             // No generated explanations are displayed in this row. Give the model enough story evidence and ask only for selections.
             let ranked = try await ranker.rank(request: request, references: references,
-                                               candidates: part.map { line($0.item, evidence: $0.evidence) }, watched: [])
+                                               candidates: part.map { line($0.item, evidence: $0.evidence) })
             var selected = Set<Int>()
-            return ranked.compactMap { entry in
-                guard (1...part.count).contains(entry.number), selected.insert(entry.number).inserted else { return nil }
-                return part[entry.number - 1].item
+            return ranked.compactMap { number in
+                guard (1...part.count).contains(number), selected.insert(number).inserted else { return nil }
+                return part[number - 1].item
             }
         }
         guard !Task.isCancelled else { return RankOutcome(items: [], attempts: 0, failed: false) }

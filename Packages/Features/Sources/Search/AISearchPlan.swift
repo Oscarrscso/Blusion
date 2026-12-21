@@ -216,21 +216,11 @@ extension AISearchPlan {
 
 // MARK: - Candidates
 
-/// A candidate's number in the list the model was shown (from 1), and why it fits.
-struct RankedCandidate: Sendable, Equatable {
-    let number: Int
-    let reason: String
-
-    init(number: Int, reason: String) {
-        self.number = number
-        self.reason = reason
-    }
-}
-
 /// Chooses from a numbered list of real candidates, best first.
 protocol CandidateRanking: Sendable {
-    /// `references` describes the titles the request names, so "like Prisoners" is read as that film, not as a word.
-    func rank(request: String, references: [String], candidates: [String], watched: [String]) async throws -> [RankedCandidate]
+    /// The numbers (from 1) of the candidates that fit. `references` describes the titles the request names, so "like Prisoners" is read as
+    /// that film, not as a word.
+    func rank(request: String, references: [String], candidates: [String]) async throws -> [Int]
 }
 
 /// Facts attached only to search candidates; never written into a title's synopsis or saved metadata.
@@ -258,18 +248,6 @@ struct AISearchUpdate: Sendable {
 
     enum Stage: Sendable, Equatable {
         case interpreting, filters, titles, people, similar, themes, ranking, complete
-        var text: String {
-            switch self {
-            case .interpreting: "Understanding your search…"
-            case .filters: "Finding matches for your filters…"
-            case .titles: "Checking titles…"
-            case .people: "Checking cast, crew and studios…"
-            case .similar: "Finding related films and series…"
-            case .themes: "Searching themes, settings and tone…"
-            case .ranking: "Checking more matches on your device…"
-            case .complete: "Search complete"
-            }
-        }
     }
     let items: [MetaPreview]
     let stage: Stage

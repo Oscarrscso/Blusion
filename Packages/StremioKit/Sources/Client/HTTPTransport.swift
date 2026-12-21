@@ -36,12 +36,10 @@ public struct HTTPResponseInfo: Sendable, Equatable {
 public struct HTTPResult: Sendable, Equatable {
     public var data: Data
     public var response: HTTPResponseInfo
-    public var truncated: Bool
 
-    public init(data: Data, response: HTTPResponseInfo, truncated: Bool = false) {
+    public init(data: Data, response: HTTPResponseInfo) {
         self.data = data
         self.response = response
-        self.truncated = truncated
     }
 }
 
@@ -237,7 +235,7 @@ private final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         if let failure = entry.failure {
             entry.continuation.resume(throwing: failure)
         } else if entry.truncated, let info = entry.info {
-            entry.continuation.resume(returning: HTTPResult(data: entry.buffer, response: info, truncated: true))
+            entry.continuation.resume(returning: HTTPResult(data: entry.buffer, response: info))
         } else if let error {
             entry.continuation.resume(throwing: AddonError.from(error))
         } else if let info = entry.info {

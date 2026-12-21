@@ -58,37 +58,32 @@ public struct TMDbTitleFacts: Sendable, Equatable {
     public static func parse(_ data: Data) throws -> TMDbTitleFacts {
         let raw: Raw
         do { raw = try JSONDecoder().decode(Raw.self, from: data) } catch { throw AddonError.invalidJSON }
-        let languageCode = text(raw.original_language)
-        let language = raw.spoken_languages?.first { $0.iso_639_1 == languageCode }.flatMap { text($0.english_name) }
+        let languageCode = raw.original_language?.nonBlank
+        let language = raw.spoken_languages?.first { $0.iso_639_1 == languageCode }.flatMap { $0.english_name?.nonBlank }
             ?? languageCode.flatMap { Locale(identifier: "en").localizedString(forLanguageCode: $0) }
-        let heading = text(raw.title) ?? text(raw.name)
-        let original = text(raw.original_title) ?? text(raw.original_name)
+        let heading = raw.title?.nonBlank ?? raw.name?.nonBlank
+        let original = raw.original_title?.nonBlank ?? raw.original_name?.nonBlank
         return TMDbTitleFacts(studios: names(raw.production_companies?.map(\.name)),
                               networks: names(raw.networks?.map(\.name)),
                               creators: names(raw.created_by?.map(\.name)),
                               countries: names(raw.production_countries?.map(\.name)),
                               originalLanguage: language,
                               originalTitle: original == heading ? nil : original,
-                              status: text(raw.status),
+                              status: raw.status?.nonBlank,
                               budget: raw.budget.flatMap { $0 > 0 ? $0 : nil },
                               revenue: raw.revenue.flatMap { $0 > 0 ? $0 : nil },
-                              releaseDate: text(raw.release_date),
-                              firstAired: text(raw.first_air_date),
-                              lastAired: text(raw.last_air_date),
+                              releaseDate: raw.release_date?.nonBlank,
+                              firstAired: raw.first_air_date?.nonBlank,
+                              lastAired: raw.last_air_date?.nonBlank,
                               seasonCount: raw.number_of_seasons.flatMap { $0 > 0 ? $0 : nil },
                               episodeCount: raw.number_of_episodes.flatMap { $0 > 0 ? $0 : nil },
                               tmdbID: raw.id.flatMap { $0 > 0 ? $0 : nil },
                               collectionID: raw.belongs_to_collection?.id.flatMap { $0 > 0 ? $0 : nil })
     }
 
-    private static func text(_ value: String?) -> String? {
-        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed?.isEmpty == false ? trimmed : nil
-    }
-
     private static func names(_ values: [String?]?) -> [String] {
         var seen = Set<String>()
-        return (values ?? []).compactMap { text($0) }.filter { seen.insert($0).inserted }
+        return (values ?? []).compactMap { $0?.nonBlank }.filter { seen.insert($0).inserted }
     }
 
     private struct Raw: Decodable {

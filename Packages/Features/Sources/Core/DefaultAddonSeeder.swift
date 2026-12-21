@@ -7,20 +7,6 @@ public protocol FlagStore: Sendable {
     func set(_ value: Bool, forKey key: String)
 }
 
-/// Flags kept in memory: for tests and for UI-test launches, which must start empty every time.
-final class InMemoryFlagStore: FlagStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: Bool]
-
-    init(values: [String: Bool] = [:]) {
-        self.values = values
-    }
-
-    func bool(forKey key: String) -> Bool { lock.withLock { values[key] ?? false } }
-
-    func set(_ value: Bool, forKey key: String) { lock.withLock { values[key] = value } }
-}
-
 /// Flags kept in `UserDefaults`, so they survive launches.
 public final class DefaultsFlagStore: FlagStore, @unchecked Sendable {
     private let defaults: UserDefaults

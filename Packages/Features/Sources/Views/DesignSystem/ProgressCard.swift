@@ -87,6 +87,22 @@ extension View {
     }
 }
 
+/// The veil a wide card shows while its streams load: Continue Watching's and Blusion TV's.
+struct StreamsLoadingVeil: View {
+    @Environment(\.layoutMetrics) private var metrics
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35)
+            Spinner().controlSize(.large)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: CardAspect.wide.cornerRadius * metrics.cornerScale(for: .artwork), style: .continuous))
+        .transition(.opacity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading streams")
+    }
+}
+
 private struct ContinueWatchingHoldModifier: ViewModifier {
     let preview: MetaPreview
     let request: StreamRequest
@@ -116,17 +132,7 @@ private struct ContinueWatchingHoldModifier: ViewModifier {
             content
                 // While this card's streams load, the ring an episode's card shows, over this card only.
                 .overlay {
-                    if isLoading {
-                        ZStack {
-                            Color.black.opacity(0.35)
-                            Spinner()
-                                .controlSize(.large)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: CardAspect.wide.cornerRadius * metrics.cornerScale(for: .artwork), style: .continuous))
-                        .transition(.opacity)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Loading streams")
-                    }
+                    if isLoading { StreamsLoadingVeil() }
                 }
                 .animation(Theme.Motion.quick, value: isLoading)
                 .zoomSource(id: sourceID, in: zoomNamespace, cornerRadius: CardAspect.wide.cornerRadius * metrics.cornerScale(for: .artwork))

@@ -10,7 +10,6 @@ actor AISearchInferenceCache {
         let request: String
         let references: [String]
         let candidates: [String]
-        let watched: [String]
     }
 
     private struct Entry<Value: Sendable>: Sendable {

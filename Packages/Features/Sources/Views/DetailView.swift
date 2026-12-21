@@ -165,16 +165,7 @@ struct DetailView: View {
                         #if targetEnvironment(macCatalyst)
                         DesktopDetailHero(model: model, scroll: heroScroll, size: geometry.size, contentMargin: contentMargin, pictureSlot: pictureSlot,
                                           logoSlot: logoSlot, isRevealed: isHeroRevealed, showsDetails: !showsStreams) {
-                            DetailActions(model: model, isConfirmingUnmarkShow: $isConfirmingUnmarkShow,
-                                          showsActions: !showsStreams, isLoadingStreams: loadingTrigger == .play,
-                                          hasNoStreams: unavailableStreams.contains(model.primaryRequest?.identity ?? ""),
-                                          openedInPlayer: openedInPlayer[model.primaryRequest?.identity ?? ""],
-                                          blocksPlay: loadingTrigger != nil && loadingTrigger != .play,
-                                          showsMetaLine: false, play: { showStreams($0, from: .play) },
-                                           showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
-                                           playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
-                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
-                                           startDownload: { download($0) })
+                            detailActions(showsMetaLine: false)
                         } trailer: { width in
                             DetailTrailerPanel(model: model, width: width, playerIsCovered: playerIsCovered)
                         } synopsis: {
@@ -192,16 +183,7 @@ struct DetailView: View {
                                    topInset: max(topInset, windowSafeArea.top), pictureSlot: pictureSlot,
                                    logoSlot: logoSlot, isRevealed: isHeroRevealed, hidesLogo: hidesLogo,
                                    showsDetails: !showsStreams) {
-                            DetailActions(model: model, isConfirmingUnmarkShow: $isConfirmingUnmarkShow,
-                                          showsActions: !showsStreams, isLoadingStreams: loadingTrigger == .play,
-                                          hasNoStreams: unavailableStreams.contains(model.primaryRequest?.identity ?? ""),
-                                          openedInPlayer: openedInPlayer[model.primaryRequest?.identity ?? ""],
-                                          blocksPlay: loadingTrigger != nil && loadingTrigger != .play,
-                                          play: { showStreams($0, from: .play) },
-                                           showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
-                                           playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
-                                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
-                                           startDownload: { download($0) })
+                            detailActions()
                         } trailer: {
                             DetailTrailerPanel(model: model, width: trailerWidth(in: geometry.size), playerIsCovered: playerIsCovered)
                         } synopsis: {
@@ -264,10 +246,7 @@ struct DetailView: View {
                                                 DetailEpisodes(model: model, pageWidth: geometry.size.width, pageHeight: geometry.size.height,
                                                                contentMargin: contentMargin,
                                                                isHoldingEpisode: $isHoldingEpisode, play: { showStreams($0, from: $1) },
-                                                               playAtQuality: { showStreams($0, from: .episode, mode: .quality($1)) },
-                                                               showStreamSelector: { showStreams($0, from: .episode, mode: .streamSelector) },
-                                                               playWithInfuse: { showStreams($0, from: .episode, mode: .infuse) },
-                                                               startDownload: { download($0) },
+                                                               actions: playActions(from: .episode),
                                                                loadingRequest: streams.loadingRequest, loadingTrigger: loadingTrigger,
                                                                unavailableStreams: unavailableStreams)
                                             }
@@ -275,7 +254,7 @@ struct DetailView: View {
                                             if model.isLoadingReviews || !model.reviews.isEmpty {
                                                 DetailReviews(reviews: model.reviews, isLoading: model.isLoadingReviews && model.reviews.isEmpty,
                                                               consensus: model.reviewConsensus,
-                                                              isSummarizing: model.isSummarizingReviews, reviewedCount: model.reviewedCount,
+                                                              isSummarizing: model.isSummarizingReviews,
                                                               summaryError: model.reviewSummaryError,
                                                               onRequestSummary: { await model.loadReviewConsensus() },
                                                               playColourHex: model.playColourHex,
@@ -679,6 +658,25 @@ struct DetailView: View {
 
     // MARK: - Header
 
+    /// The title's own actions, as the standard page and the Mac's show them. The Mac's sets the metadata line itself.
+    private func detailActions(showsMetaLine: Bool = true) -> DetailActions {
+        DetailActions(model: model, isConfirmingUnmarkShow: $isConfirmingUnmarkShow,
+                      showsActions: !showsStreams, isLoadingStreams: loadingTrigger == .play,
+                      hasNoStreams: unavailableStreams.contains(model.primaryRequest?.identity ?? ""),
+                      openedInPlayer: openedInPlayer[model.primaryRequest?.identity ?? ""],
+                      blocksPlay: loadingTrigger != nil && loadingTrigger != .play,
+                      showsMetaLine: showsMetaLine, actions: playActions(from: .play))
+    }
+
+    /// `trigger` is the control that asks, which shows the spinner while the streams load.
+    private func playActions(from trigger: StreamTrigger) -> TitlePlayActions {
+        TitlePlayActions(play: { showStreams($0, from: trigger) },
+                         showStreamSelector: { showStreams($0, from: trigger, mode: .streamSelector) },
+                         playWithInfuse: { showStreams($0, from: trigger, mode: .infuse) },
+                         playAtQuality: { showStreams($0, from: trigger, mode: .quality($1)) },
+                         startDownload: { download($0) })
+    }
+
     /// The editorial title page (the Arthouse preset), on a phone held upright: the picture fills the first screen with the type over it.
     private var showsEditorialHero: Bool { appearance.showsEditorialPages && !isLandscape }
 
@@ -691,11 +689,7 @@ struct DetailView: View {
                            hasNoStreams: unavailableStreams.contains(model.primaryRequest?.identity ?? ""),
                            blocksPlay: loadingTrigger != nil && loadingTrigger != .play,
                            isConfirmingUnmarkShow: $isConfirmingUnmarkShow,
-                           play: { showStreams($0, from: .play) },
-                           showStreamSelector: { showStreams($0, from: .play, mode: .streamSelector) },
-                           playWithInfuse: { showStreams($0, from: .play, mode: .infuse) },
-                           playAtQuality: { showStreams($0, from: .play, mode: .quality($1)) },
-                           startDownload: { download($0) },
+                           actions: playActions(from: .play),
                            back: { router.goBackOnTab() })
         if !showsStreams && model.trailer.showsPanel {
             DetailTrailerPanel(model: model, width: trailerWidth(in: size), playerIsCovered: playerIsCovered)

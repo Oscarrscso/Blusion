@@ -250,24 +250,20 @@ struct ModelSearchCandidateRanker: CandidateRanking {
         Output candidate numbers only, without duplicates or explanations.
         """
 
-    func rank(request: String, references: [String], candidates: [String], watched: [String]) async throws -> [RankedCandidate] {
+    func rank(request: String, references: [String], candidates: [String]) async throws -> [Int] {
         guard !candidates.isEmpty else { return [] }
         try Task.checkCancellation()
-        let key = AISearchInferenceCache.RankingKey(request: request, references: references, candidates: candidates, watched: watched)
-        let numbers: [Int]
-        if let cached = await AISearchInferenceCache.shared.ranking(for: key) {
-            numbers = cached
-        } else {
-            try Task.checkCancellation()
-            let list = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
-            let prompt = "Request: \(request)\nReference titles: \(references.joined(separator: " | "))\nCandidates:\n\(list)"
-            let session = PrewarmedSessions.ranking.take()
-            let answer = try await session.respond(to: prompt, generating: GeneratedSearchSelections.self).content
-            guard answer.numbers.allSatisfy({ (1...candidates.count).contains($0) }) else { throw InvalidSelection() }
-            numbers = Array(answer.numbers.prefix(DescribedSearchService.batchSize))
-            if !Task.isCancelled, !numbers.isEmpty { await AISearchInferenceCache.shared.store(numbers, for: key) }
-        }
-        return numbers.map { RankedCandidate(number: $0, reason: "") }
+        let key = AISearchInferenceCache.RankingKey(request: request, references: references, candidates: candidates)
+        if let cached = await AISearchInferenceCache.shared.ranking(for: key) { return cached }
+        try Task.checkCancellation()
+        let list = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        let prompt = "Request: \(request)\nReference titles: \(references.joined(separator: " | "))\nCandidates:\n\(list)"
+        let session = PrewarmedSessions.ranking.take()
+        let answer = try await session.respond(to: prompt, generating: GeneratedSearchSelections.self).content
+        guard answer.numbers.allSatisfy({ (1...candidates.count).contains($0) }) else { throw InvalidSelection() }
+        let numbers = Array(answer.numbers.prefix(DescribedSearchService.batchSize))
+        if !Task.isCancelled, !numbers.isEmpty { await AISearchInferenceCache.shared.store(numbers, for: key) }
+        return numbers
     }
 
     private struct InvalidSelection: Error {}

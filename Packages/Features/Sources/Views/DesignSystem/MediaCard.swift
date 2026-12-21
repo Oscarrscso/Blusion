@@ -74,7 +74,6 @@ struct MediaCard: View {
     let usesBetterPosters: Bool
     private var stretches = false
     private var zoomID: String?
-    /// True while a held poster's streams load: a spinner over the artwork, as on an episode's card.
     /// True while the picture on show is the usual poster, which stands in for a BetterPosters picture that has not loaded (or did not).
     @State private var posterFellBack = false
     private var usesHeroPosters: Bool { appearance.usesHeroPosters }
@@ -168,7 +167,7 @@ struct MediaCard: View {
                 requests.append(.init(url: logo, maxPixelSize: logoPixelSize))
             }
         } else if landscape {
-            if let url = landscapeArtworkURL(for: item) {
+            if let url = PosterQuality.still(for: item) {
                 requests.append(.init(url: url, maxPixelSize: pixels, fallback: PosterQuality.poster(for: item)))
             }
             if !showsSearchCaptions, let logo = landscapeLogoURL(for: item) { requests.append(.init(url: logo, maxPixelSize: logoPixelSize)) }
@@ -194,10 +193,6 @@ struct MediaCard: View {
 
     /// The size `LandscapeArtwork` decodes its logo at.
     private static let logoPixelSize: CGFloat = 400
-
-    private static func landscapeArtworkURL(for item: MetaPreview) -> URL? {
-        PosterQuality.landscape(item.background) ?? MetahubArtwork.background(imdbID: item.id) ?? PosterQuality.poster(for: item)
-    }
 
     private static func landscapeLogoURL(for item: MetaPreview) -> URL? { item.logo ?? MetahubArtwork.logo(imdbID: item.id) }
 
@@ -249,11 +244,11 @@ struct MediaCard: View {
                                      acceptsAnyCachedSize: false, usesHeroLogo: true, artworkIsReady: $heroImageIsReady)
                         .id(heroArtworkURL)
                 } else if usesSearchCaption {
-                    ArtworkImage(url: Self.landscapeArtworkURL(for: item), maxPixelSize: pixelSize,
+                    ArtworkImage(url: PosterQuality.still(for: item), maxPixelSize: pixelSize,
                                  fallbackURL: PosterQuality.poster(for: item), acceptsAnyCachedSize: true,
                                  keepsPictureOnShow: true, fitsPortraitPosters: true)
                 } else if usesLandscapeArtwork {
-                    LandscapeArtwork(title: item.name, artwork: Self.landscapeArtworkURL(for: item),
+                    LandscapeArtwork(title: item.name, artwork: PosterQuality.still(for: item),
                                      logo: Self.landscapeLogoURL(for: item), maxPixelSize: pixelSize,
                                      fallbackArtwork: PosterQuality.poster(for: item))
                 } else {

@@ -1,20 +1,14 @@
 import Foundation
 import StremioKit
 
-/// An on-demand reader inside the existing WebKit page. It makes no API requests: it chooses a matching search result, opens its
-/// audience reviews, and reads the public document. The original page stays alive underneath, so browsing never needs a second load.
+/// Takes a Rotten Tomatoes or Metacritic search on to the matching title's audience or user reviews, inside the existing WebKit page. It
+/// makes no API requests and draws nothing: the site's own page is shown.
 enum ReviewPageReader {
     static func supports(_ site: ReviewSite) -> Bool { site == .rottenTomatoes || site == .metacritic }
 
-    /// Whether the reader shows its own list of the reviews over the page. Neither site's does: Rotten Tomatoes' and Metacritic's own pages
-    /// are shown, and the reader only takes a search to the title's audience or user reviews.
-    static func reads(_ site: ReviewSite) -> Bool { false }
-
-    static func script(for site: ReviewSite, item: MetaPreview,
-                       background: AppearancePreferences.RGB = .init(red: 0, green: 0, blue: 0)) -> String {
+    static func script(for site: ReviewSite, item: MetaPreview) -> String {
         guard supports(site) else { return "" }
-        var options: [String: Any] = ["site": site.rawValue, "title": item.name, "kind": item.type == "movie" ? "movie" : "tv",
-                                      "reads": reads(site), "ground": ReviewPageRules.cssColour(background)]
+        var options: [String: Any] = ["site": site.rawValue, "title": item.name, "kind": item.type == "movie" ? "movie" : "tv"]
         if let year = item.releaseInfo.flatMap({ Int($0.prefix(4)) }) { options["year"] = year }
         guard let data = try? JSONSerialization.data(withJSONObject: options, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return "" }
@@ -22,7 +16,7 @@ enum ReviewPageReader {
     }
 
     // Raw JavaScript keeps its regexes literal. Options are JSON-encoded, including titles containing quotes, accents or newlines.
-    // The observer has a hard deadline and only reads a bounded number of scripts/cards. There is no automatic pagination or polling.
+    // The observer has a hard deadline and only reads a bounded number of results. There is no automatic pagination or polling.
     // swiftlint:disable line_length
     private static let template = #"""
     (function (options) {
@@ -30,7 +24,6 @@ enum ReviewPageReader {
       const rt = options.site === 'rottenTomatoes'
       const hostname = rt ? 'rottentomatoes.com' : 'metacritic.com'
       if (location.hostname !== hostname && location.hostname !== 'www.' + hostname) return
-      if (document.getElementById('blusion-review-reader')) return
       const normalize = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
       const expected = normalize(options.title)
       const cleanTitle = value => String(value || '').replace(/^\d+[.)]\s+/, '').split('|')[0]
@@ -39,7 +32,7 @@ enum ReviewPageReader {
       const titlePath = rt ? /^\/(m|tv)\/[^/]+\/?$/ : /^\/(movie|tv)\/[^/]+\/?$/
       const reviewPath = rt ? /^\/(m|tv)\/[^/]+(?:\/s\d+)?\/reviews(?:\/[^/]+)?\/?$/ : /^\/(movie|tv)\/[^/]+\/(?:user|critic)-reviews\/?$/
       const started = performance.now()
-      let observer, debounce, identityWait, deadline, stopped = false, lastSignature = '', renderCount = 0
+      let observer, debounce, identityWait, deadline, stopped = false
       const safeURL = value => {
         if (typeof value !== 'string' || !value.trim()) return null
         try {
@@ -105,15 +98,11 @@ enum ReviewPageReader {
         if (!ranked.length || (ranked[1] && ranked[0].rank === ranked[1].rank)) return false
         // Give a dynamically loaded result time to receive its year before accepting a unique title without a year.
         if (options.year && ranked[0].rank === 1 && performance.now() - started < 2500) return false
-        // Rotten Tomatoes' own page is shown for a film: the search goes straight to its audience reviews, one page fewer.
-        if (rt && !options.reads && options.kind === 'movie') {
-          return go(new URL(ranked[0].url.pathname.replace(/\/$/, '') + '/reviews/all-audience', location.origin))
-        }
-        // Metacritic's own page is shown: the search goes straight to the title's user reviews, a film's or a show's alike.
-        if (!rt && !options.reads) {
-          return go(new URL(ranked[0].url.pathname.replace(/\/$/, '') + '/user-reviews/', location.origin))
-        }
-        return go(ranked[0].url)
+        const path = ranked[0].url.pathname.replace(/\/$/, '')
+        // Metacritic goes straight to the title's user reviews, a film's or a show's alike.
+        if (!rt) return go(new URL(path + '/user-reviews/', location.origin))
+        // Rotten Tomatoes goes straight to a film's audience reviews, one page fewer. A show goes through its own page's audience link.
+        return go(options.kind === 'movie' ? new URL(path + '/reviews/all-audience', location.origin) : ranked[0].url)
       }
       const pageMatches = () => {
         const kind = location.pathname.split('/')[1]
@@ -146,163 +135,9 @@ enum ReviewPageReader {
         // The slug is from the selected, validated page, never guessed from the movie name.
         return go(audience?.url || new URL(base + (rt ? '/reviews/all-audience' : '/user-reviews/'), location.origin))
       }
-      const extract = () => {
-        if (!reviewPath.test(location.pathname) || !pageMatches()) return []
-        const entries = [], seen = new Set()
-        let remainingText = 100000
-        const string = value => typeof value === 'string' || typeof value === 'number' ? String(value) : ''
-        const name = value => typeof value === 'object' && value ? string(value.name || value.displayName) : string(value)
-        const add = row => {
-          row.body = string(row.body).trim().replace(/\s*(?:Read More|Show More|Full Review)\s*$/i, '')
-          row.author = string(row.author).trim()
-          if (!row.body || !row.author || entries.length >= 40 || remainingText <= 0) return
-          const key = row.author + '\n' + row.body
-          if (seen.has(key)) return
-          seen.add(key)
-          row.body = row.body.slice(0, Math.min(16000, remainingText))
-          remainingText -= row.body.length
-          row.url = safeURL(row.url)?.href || ''
-          entries.push(row)
-        }
-        let walked = 0
-        const walk = (value, depth) => {
-          if (!value || typeof value !== 'object' || depth > 10 || ++walked > 4000 || entries.length >= 40) return
-          if (!Array.isArray(value)) {
-            const body = value.reviewBody || value.reviewText || value.reviewQuote || value.quote || (typeof value.review === 'string' ? value.review : '')
-            const author = name(value.author || value.reviewer || value.critic || value.displayName || value.username)
-            if (body && author) {
-              const rating = value.reviewRating ?? value.rating ?? value.score
-              const raw = typeof rating === 'object' && rating ? rating.ratingValue ?? rating.value : rating
-              const scale = typeof rating === 'object' && rating ? rating.bestRating : null
-              const audience = rt ? /all-audience|verified-audience/.test(location.pathname) || /type=user/.test(location.search) : /user-reviews/.test(location.pathname)
-              const numeric = /^\d+(?:\.\d+)?$/.test(string(raw))
-              const suffix = numeric ? scale ? '/' + scale : audience ? rt ? '/5' : '/10' : '' : ''
-              const score = string(value.originalScore) || string(raw) + suffix
-              add({ body, author, score, publication: name(value.publisher || value.publication),
-                date: string(value.datePublished || value.creationDate || value.reviewDate), url: value.url || value.reviewUrl || value.publicationReviewUrl,
-                spoiler: value.isSpoiler === true || value.spoiler === true })
-            }
-          }
-          for (const child of Object.values(value)) walk(child, depth + 1)
-        }
-        // Public structured reviews and the state shipped in the page. No undocumented endpoints or linked article fetching.
-        for (const script of select(document, 'script[type="application/ld+json"], script[data-json="reviewsData"], script#__NEXT_DATA__')) {
-          if (script.textContent.length > 1000000) continue
-          try { walk(JSON.parse(script.textContent), 0) } catch (_) { /* A malformed block does not discard the DOM fallback. */ }
-        }
-        const cards = select(document,
-          '[itemprop="review"], [itemtype$="/Review"], [data-qa="review-item"], [data-testid="review-card"], ' +
-          'review-card-audience, review-card-critic, media-review-card, review-card, .review_table_row, .review-row, .audience-review-row, .js-review-list-item, .c-siteReview')
-        for (const card of cards) {
-          const author = text(card, '[itemprop="author"], [data-qa="review-name"], [slot="author"], [slot="name"], .author-name, ' +
-            '.display-name, .audience-review-row__name, .user_name, .c-siteReviewHeader_username, .c-siteReviewHeader_author, .c-siteReviewHeader_name')
-          const body = text(card, '[slot="review"] [slot="content"]') || text(card, '[itemprop="reviewBody"], [data-qa="review-text"], [data-testid="review-text"], [slot="review"], ' +
-            '[slot="content"], .the_review, .review-text, .audience-review-row__review, .c-siteReview_quote, .c-siteReview_review')
-          const stars = select(card, 'rating-stars-group[score]')[0]?.getAttribute('score')
-          const score = text(card, '[itemprop="ratingValue"], [slot="rating"], .original-score, .audience-review-row__score, .c-siteReviewHeader_reviewScore') || (stars ? stars + '/5' : '')
-          const link = select(card, 'a[href], rt-link[href]')?.find(anchor => /full review|original review/i.test(anchor.textContent || ''))
-          add({ body, author, score, date: text(card, 'time, [slot="timestamp"], [itemprop="datePublished"], .review-date, .c-siteReviewHeader_date'),
-            publication: text(card, '[slot="publication"], .reviewer-pub, .c-siteReviewHeader_publicationName'), url: link?.getAttribute('href'),
-            spoiler: /\[spoiler alert|contains spoilers/i.test(body) })
-        }
-        return entries
-      }
-      let host, shadow, list, browse, read, panel
-      const element = (tag, value, className) => {
-        const node = document.createElement(tag)
-        if (value) node.textContent = String(value)
-        if (className) node.className = className
-        return node
-      }
-      const showWebsite = () => {
-        host.setAttribute('data-mode', 'website')
-        panel.hidden = true
-        browse.hidden = true
-        read.hidden = false
-      }
-      const render = entries => {
-        if (!entries.length) return
-        const signature = JSON.stringify(entries)
-        if (signature === lastSignature) return
-        lastSignature = signature
-        if (!host) {
-          host = element('div')
-          host.id = 'blusion-review-reader'
-          host.setAttribute('data-mode', 'reader')
-          shadow = host.attachShadow({ mode: 'open' })
-          const style = element('style', `
-            :host { all:initial; position:fixed; inset:0; z-index:2147483647; color-scheme:dark; }
-            :host([data-mode=website]) { inset:8px 8px auto auto; }
-            * { box-sizing:border-box; } [hidden] { display:none !important; }
-            .reader { height:100%; overflow-y:auto; background:${options.ground}; color:#fff; font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; }
-            nav { position:sticky; top:0; z-index:1; display:flex; justify-content:flex-end; padding:8px; background:${options.ground}; }
-            button, a { font:inherit; color:#fff; } button { border:0; border-radius:16px; padding:6px 12px; background:rgba(255,255,255,.1); cursor:pointer; }
-            button:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid white; outline-offset:3px; }
-            section { padding:0 14px 14px; } h2 { font-size:16px; margin:4px 0 12px; }
-            article { padding:14px; margin:0 0 10px; background:rgba(255,255,255,.06); border-radius:10px; overflow-wrap:anywhere; }
-            header { display:flex; gap:12px; justify-content:space-between; } strong { font-weight:600; } .score { white-space:nowrap; }
-            .meta { opacity:.65; font-size:12px; margin:3px 0 8px; } p { margin:8px 0 0; white-space:pre-wrap; }
-            summary { cursor:pointer; white-space:pre-wrap; } .expanded { display:none; }
-            details[open] .preview { display:none; } details[open] .expanded { display:inline; }
-            a { display:inline-block; margin-top:8px; font-size:13px; }
-          `)
-          const container = element('div', '', 'reader')
-          const navigation = element('nav')
-          browse = element('button', 'Browse website')
-          read = element('button', 'Read reviews')
-          read.hidden = true
-          browse.addEventListener('click', showWebsite)
-          read.addEventListener('click', () => {
-            const current = extract()
-            if (current.length) render(current)
-            host.setAttribute('data-mode', 'reader')
-            panel.hidden = false
-            browse.hidden = false
-            read.hidden = true
-          })
-          navigation.append(browse, read)
-          panel = element('section')
-          panel.append(element('h2', options.title + ' · ' + (rt ? 'Rotten Tomatoes' : 'Metacritic')))
-          list = element('div')
-          const more = element('button', 'More reviews on website')
-          more.addEventListener('click', showWebsite)
-          panel.append(list, more)
-          container.append(navigation, panel)
-          shadow.append(style, container)
-          document.body.append(host)
-        }
-        list.replaceChildren()
-        for (const row of entries) {
-          const card = element('article')
-          const header = element('header')
-          header.append(element('strong', row.author), element('span', row.score, 'score'))
-          card.append(header)
-          const metadata = [row.publication, row.date].filter(Boolean).join(' · ')
-          if (metadata) card.append(element('div', metadata, 'meta'))
-          if (row.body.length > 320 || row.spoiler) {
-            const details = element('details')
-            const summary = element('summary')
-            summary.append(element('span', row.spoiler ? 'Spoiler review · show' : row.body.slice(0, 280) + '…', 'preview'),
-              element('span', 'Hide review', 'expanded'))
-            details.append(summary, element('p', row.body))
-            card.append(details)
-          } else { card.append(element('p', row.body)) }
-          if (row.url && row.url !== location.href) {
-            const link = element('a', 'Original review')
-            link.href = row.url
-            card.append(link)
-          }
-          list.append(card)
-        }
-        // Once the page has produced reviews, allow two updates while its cards finish loading, then stop observing.
-        if (++renderCount >= 3) stop()
-      }
       const inspect = () => {
-        if (stopped) return
-        if (resolveSearch() || openReviews()) return
-        // The site's own page is the reviews: nothing is drawn over it.
-        if (!options.reads) { if (reviewPath.test(location.pathname)) stop(); return }
-        render(extract())
+        if (stopped || resolveSearch() || openReviews()) return
+        if (reviewPath.test(location.pathname)) stop()
       }
       function stop() {
         stopped = true

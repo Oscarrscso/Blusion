@@ -17,8 +17,6 @@ public struct VideoGeometry: Equatable, Sendable {
     public let visible: CGRect
     public let fittedScale: CGSize
 
-    private let underlying: PictureGeometry
-
     public init?(bounds: CGSize, source: CGSize, pixelAspectRatio: Double = 1, cleanAperture: CGRect? = nil, layout: VideoLayout) {
         self.init(bounds: bounds, source: source, pixelAspectRatio: pixelAspectRatio, cleanAperture: cleanAperture,
                   aspect: layout.aspect.ratio, crop: layout.crop.ratio, fit: layout.fit, zoom: layout.zoom, inset: layout.inset)
@@ -30,26 +28,12 @@ public struct VideoGeometry: Equatable, Sendable {
         guard let geometry = PictureGeometry(bounds: bounds, source: source, pixelAspectRatio: pixelAspectRatio,
                                              cleanAperture: cleanAperture, aspect: aspect, crop: crop,
                                              fit: fit, zoom: zoom, inset: inset) else { return nil }
-        underlying = geometry
         sourceRect = geometry.sourceRect
         visibleSourceRect = geometry.visibleSourceRect
         picture = geometry.picture
         content = geometry.content
         visible = geometry.visible
         fittedScale = geometry.fittedScale
-    }
-
-    public func displayPoint(forSource point: CGPoint) -> CGPoint {
-        underlying.displayPoint(forSource: point)
-    }
-
-    public func sourcePoint(forDisplay point: CGPoint) -> CGPoint {
-        underlying.sourcePoint(forDisplay: point)
-    }
-
-    public static func sourceCropRect(source: CGSize, pixelAspectRatio: Double = 1, cleanAperture: CGRect? = nil,
-                                      crop: Double?) -> CGRect? {
-        PictureGeometry.sourceCropRect(source: source, pixelAspectRatio: pixelAspectRatio, cleanAperture: cleanAperture, crop: crop)
     }
 
     public static func keptFraction(aspect: Double, crop: Double?) -> CGRect {

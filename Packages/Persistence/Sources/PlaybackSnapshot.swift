@@ -330,17 +330,3 @@ public struct PlaybackSnapshot: Codable, Sendable, Equatable {
                   savedAt: (try container.decodeIfPresent(Date.self, forKey: .savedAt)) ?? Date())
     }
 }
-
-/// The live player's hook to take a saved session over on restore. `PlayerViewModel` conforms, once its side of the wiring is in: a
-/// restore hands it the same position, pause state, track choices and picture settings the session left off with.
-@MainActor
-public protocol PlaybackSnapshotResuming: AnyObject {
-    func resumePlayback(from snapshot: PlaybackSnapshot)
-}
-
-/// The live player's readable session state, so its snapshot can be refreshed with where the viewer actually is while it plays
-/// (position, tracks and picture), rather than the state at its start.
-@MainActor
-public protocol PlaybackSnapshotRecording: AnyObject {
-    var saveState: PlaybackSaveState { get }
-}

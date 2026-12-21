@@ -17,7 +17,6 @@ public struct TMDbReview: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let author: String
     public let content: String
-    public let url: URL?
     private let author_details: AuthorDetails?
 
     public var rating: Double? {
@@ -293,8 +292,7 @@ public struct TMDbRatings: Sendable {
         } else {
             value = region.rating
         }
-        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed?.isEmpty == false ? trimmed : nil
+        return value?.nonBlank
     }
 
     private struct CertificationResponse: Decodable {

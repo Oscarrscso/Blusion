@@ -30,6 +30,33 @@ public struct MediaTrack: Sendable, Equatable, Hashable, Identifiable {
     }
 }
 
+/// What the engines that name their own tracks call them.
+extension MediaTrack {
+    public static func subtitleFormat(_ codec: String?) -> String? {
+        switch codec {
+        case "ass", "ssa": "ASS"
+        case "hdmv_pgs_subtitle": "PGS"
+        case "dvd_subtitle": "VobSub"
+        case "dvb_subtitle": "DVB"
+        case "subrip", "srt": "SRT"
+        case "webvtt": "WebVTT"
+        case "mov_text": "Text"
+        default: nil
+        }
+    }
+
+    public static func channelLayout(_ count: Int) -> String {
+        switch count {
+        case 1: "mono"
+        case 2: "stereo"
+        case 6: "5.1"
+        case 7: "6.1"
+        case 8: "7.1"
+        default: "\(count) ch"
+        }
+    }
+}
+
 /// A chapter the media marks. `start` is in seconds of playback.
 public struct Chapter: Sendable, Equatable, Hashable, Identifiable {
     public let index: Int
@@ -231,8 +258,6 @@ public struct PlaybackState: Sendable, Equatable {
     public init() {}
 
     public var isPlaying: Bool { status == .playing }
-    /// Playing, or stalled waiting for data while meant to play: either way Pause is the transport's next step.
-    public var isPlayingOrBuffering: Bool { status == .playing || status == .buffering }
 
     public var failure: PlaybackFailure? {
         if case .failed(let failure) = status { return failure }

@@ -142,20 +142,8 @@ public actor AddonRegistry {
         publish()
     }
 
-    /// Moves an addon to `index` (clamped). Order decides which addon's rows and streams come first.
-    public func move(id: UUID, to index: Int) async throws {
-        guard let from = addons.firstIndex(where: { $0.id == id }) else { throw RegistryError.notFound }
-        let before = addons
-        let addon = addons.remove(at: from)
-        addons.insert(addon, at: min(max(index, 0), addons.count))
-        do { try await persist() } catch {
-            addons = before
-            throw error
-        }
-        publish()
-    }
-
-    /// SwiftUI `onMove` shape: moves the items at `offsets` so they end up before `destination`.
+    /// SwiftUI `onMove` shape: moves the items at `offsets` so they end up before `destination`. Order decides which addon's rows and
+    /// streams come first.
     public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) async throws {
         let before = addons
         let moving = offsets.sorted().map { addons[$0] }
@@ -169,26 +157,7 @@ public actor AddonRegistry {
         publish()
     }
 
-    /// Re-fetches an addon's manifest (e.g. after the addon was updated) and keeps the install.
-    public func refreshManifest(id: UUID) async throws {
-        guard let index = addons.firstIndex(where: { $0.id == id }) else { throw RegistryError.notFound }
-        let addon = addons[index]
-        do {
-            let manifest = try await client.fetchManifest(at: AddonLocation(manifestURL: addon.manifestURL, baseURL: addon.baseURL))
-            guard let current = addons.firstIndex(where: { $0.id == id }) else { return }
-            addons[current].manifest = manifest
-            try await persist()
-            publish()
-        } catch let error as RegistryError {
-            throw error
-        } catch {
-            throw RegistryError.manifest(AddonError.from(error))
-        }
-    }
-
     // MARK: Queries
-
-    public func addon(id: UUID) -> InstalledAddon? { addons.first { $0.id == id } }
 
     /// Enabled addons that can answer this request, in the user's order.
     public func addons(for resource: ResourceKind, type: String, id: String) -> [InstalledAddon] {

@@ -13,8 +13,6 @@ public struct CatalogSource: Sendable, Equatable, Hashable, Identifiable {
     }
 
     public var id: String { "\(addon.id.uuidString)/\(catalog.key)" }
-    public var type: String { catalog.type }
-    public var title: String { catalog.name }
 }
 
 /// Browsing across the user's addons: catalog rows, paged catalogs with genre filter, multi-addon search, Detail with fallback.
@@ -39,10 +37,10 @@ public final class BrowseService: Sendable {
     static func isVisible(_ type: String, in visible: Set<String>?) -> Bool { visible?.contains(type) ?? true }
 
     /// Browsable catalogs of enabled addons, in the user's addon order, then the addon's own catalog order.
-    public func catalogSources(type: String? = nil) async -> [CatalogSource] {
+    public func catalogSources() async -> [CatalogSource] {
         let visible = visibleTypes
         return await registry.addons(providing: .catalog).flatMap { addon in
-            addon.manifest.browsableCatalogs(type: type).filter { BrowseService.isVisible($0.type, in: visible) }.map {
+            addon.manifest.browsableCatalogs().filter { BrowseService.isVisible($0.type, in: visible) }.map {
                 CatalogSource(addon: addon.summary, baseURL: addon.baseURL, catalog: $0)
             }
         }
@@ -52,14 +50,6 @@ public final class BrowseService: Sendable {
     /// Empty means search has nothing to ask (for example, only stream addons are installed).
     public func searchableAddons() async -> [AddonSummary] {
         await searchableInstalled().map(\.summary)
-    }
-
-    /// One page. `skip` is the number of items already loaded (the protocol's pagination).
-    public func page(_ source: CatalogSource, genre: String? = nil, skip: Int = 0) async throws -> [MetaPreview] {
-        var extras: [ExtraParam] = []
-        if let genre, !genre.isEmpty, source.catalog.extra(named: "genre") != nil { extras.append(ExtraParam("genre", genre)) }
-        if skip > 0, source.catalog.supportsSkip { extras.append(ExtraParam("skip", String(skip))) }
-        return try await client.catalog(base: source.baseURL, type: source.catalog.type, id: source.catalog.id, extras: extras)
     }
 
     /// With incremental updates, each addon publishes its merged results as individual catalogs finish.

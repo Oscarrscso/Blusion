@@ -52,33 +52,24 @@ struct DiscoverView: View {
             .pageTabBar(hidden: isPhoneInLandscape)
             .accessibilityIdentifier("discover.scroll")
     }
-    #endif
-
+    #else
     private var scrollPage: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    heading
+                    BrowsePageHeading(title: "Discover", isPhoneInLandscape: isPhoneInLandscape)
                     filters
                     VStack(alignment: .leading, spacing: metrics.shelfSpacing) {
-                        results
+                        if !model.visibleItems.isEmpty {
+                            MediaGrid(items: model.visibleItems, onLastAppear: { Task { await model.loadMore() } }, fillsWidth: true)
+                        }
+                        resultsStatus
                     }
                 }
                 .padding(.bottom, Theme.Spacing.l)
                 .id(Self.topID)
             }
-            .scrollIndicators(.visible, axes: .vertical)
-            .scrollIndicatorsFlash(onAppear: true)
-            .trackLandscapeTabScroll()
-            .screenBackground()
-            .browsePageTopMargin()
-            .navigationTitle(isPhoneInLandscape ? "" : "Discover")
-            .macRootNavigation()
-            .pageTabBar(hidden: isPhoneInLandscape)
-            #if !targetEnvironment(macCatalyst)
-            // The page draws its own title, as on the Mac, so the gaps above and below it match.
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
+            .browsePage(title: "Discover", isPhoneInLandscape: isPhoneInLandscape)
             .accessibilityIdentifier("discover.scroll")
             // A tap on Discover's tab item goes back to its first page, and scrolls it to the top.
             .onChange(of: router.tabTapRevisions[.discover, default: 0]) { _, _ in
@@ -86,29 +77,10 @@ struct DiscoverView: View {
             }
         }
     }
+    #endif
 
     /// `isPhoneLandscape` is also true on an iPad turned sideways, so the device is checked as well.
     private var isPhoneInLandscape: Bool { isPhoneLandscape && UIDevice.current.userInterfaceIdiom == .phone }
-
-    @ViewBuilder
-    private var heading: some View {
-        #if targetEnvironment(macCatalyst)
-        Text("Discover")
-            .headingStyle()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, metrics.pageMargin)
-            .padding(.bottom, metrics.headerSpacing)
-            .accessibilityAddTraits(.isHeader)
-        #else
-        // The same large title as the category pages, without the empty navigation bar row above it.
-        Text("Discover")
-            .appFont(.largeTitle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, isPhoneInLandscape ? metrics.pageMargin : Theme.Spacing.l)
-            .padding(.bottom, isPhoneInLandscape ? Theme.Spacing.l : Theme.Spacing.m)
-            .accessibilityAddTraits(.isHeader)
-        #endif
-    }
 
     /// Discover supplies the controls; BrowseFilterBar owns their layout on both platforms.
     private var filters: some View {
@@ -189,15 +161,6 @@ struct DiscoverView: View {
         .onChange(of: model.minimumYear) { _, _ in Haptics.play(.choices) }
         .onChange(of: model.minimumRating) { _, _ in Haptics.play(.choices) }
         .onChange(of: model.sort) { _, _ in Haptics.play(.choices) }
-    }
-
-    @ViewBuilder
-    private var results: some View {
-        if !model.visibleItems.isEmpty {
-            // On Mac the posters span the filters' width, from the first filter's leading edge to the last one's trailing edge.
-            MediaGrid(items: model.visibleItems, onLastAppear: { Task { await model.loadMore() } }, fillsWidth: true)
-        }
-        resultsStatus
     }
 
     /// What the page shows besides the grid: a message when nothing matches, the first page's placeholders, an error, or the spinner.

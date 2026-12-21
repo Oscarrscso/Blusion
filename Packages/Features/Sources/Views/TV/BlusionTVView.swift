@@ -175,7 +175,7 @@ struct TVProgrammeCard: View {
         VStack(alignment: .leading, spacing: 2) {
             ProgressCard(title: programme.show.name, subtitle: programme.episodeLabel, episodeName: episodeName,
                          artwork: programme.artwork, logo: programme.logo, fraction: fraction, duration: programme.duration)
-                .overlay { if isTuning { TuningVeil() } }
+                .overlay { if isTuning { StreamsLoadingVeil() } }
                 .animation(Theme.Motion.quick, value: isTuning)
                 .padding(.bottom, Theme.Spacing.xs)
             TVCardCaption(caption: caption, detail: detail)
@@ -224,22 +224,6 @@ struct TVCardCaption: View {
             .appFont(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
-    }
-}
-
-/// The veil a card shows while its streams load, as Continue Watching's does.
-private struct TuningVeil: View {
-    @Environment(\.layoutMetrics) private var metrics
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.35)
-            Spinner().controlSize(.large)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: CardAspect.wide.cornerRadius * metrics.cornerScale(for: .artwork), style: .continuous))
-        .transition(.opacity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading streams")
     }
 }
 

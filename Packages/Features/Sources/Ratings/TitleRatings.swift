@@ -107,15 +107,4 @@ final class TitleRatings: Identifiable {
         guard known.count >= 2 else { return nil }
         return Int((known.reduce(0, +) / Double(known.count)).rounded())
     }
-
-    func text(for site: ReviewSite) -> String? {
-        switch site {
-        case .imdb: imdbText.map { "\($0)/100" }
-        case .letterboxd: letterboxdText.map { "\($0)/100" }
-        case .rottenTomatoes: rottenTomatoes.map { String(format: "%.0f%%", $0) }
-        case .metacritic: metacritic.map { String(format: "%.0f/100", $0) }
-        case .tmdb: tmdb.map { "\(Int(($0 * 10).rounded()))/100" }
-        case .myAnimeList: myAnimeList.map { "\(Int(($0 * 10).rounded()))/100" }
-        }
-    }
 }

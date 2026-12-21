@@ -129,13 +129,7 @@ final class TrailerLoader {
     /// Gives up the load it was started with when `loadDeadline` has passed. Cancelled once a load ends.
     @ObservationIgnored private var deadlineTask: Task<Void, Never>?
 
-    init(preparer: any TrailerPreparing) {
-        self.preparer = preparer
-        self.durations = .shared
-        self.deadline = Self.loadDeadline
-    }
-
-    init(preparer: any TrailerPreparing, durations: TrailerDurations, deadline: Duration = TrailerLoader.loadDeadline) {
+    init(preparer: any TrailerPreparing, durations: TrailerDurations = .shared, deadline: Duration = TrailerLoader.loadDeadline) {
         self.preparer = preparer
         self.durations = durations
         self.deadline = deadline

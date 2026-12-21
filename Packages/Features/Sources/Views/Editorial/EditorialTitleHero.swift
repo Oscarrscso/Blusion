@@ -22,13 +22,7 @@ struct EditorialTitleHero: View {
     /// True while Shuffle's or an episode's streams load: Play takes no taps then.
     let blocksPlay: Bool
     @Binding var isConfirmingUnmarkShow: Bool
-    let play: (StreamRequest) -> Void
-    let showStreamSelector: (StreamRequest) -> Void
-    let playWithInfuse: (StreamRequest) -> Void
-    /// Highest Quality or Data Saver from Play's hold menu: the best stream at that quality starts.
-    let playAtQuality: (StreamRequest, PlayQuality) -> Void
-    /// Download in Play's hold menu: the page sends it to Blusion or Infuse, as Settings → Downloads says.
-    let startDownload: (StreamRequest) -> Void
+    let actions: TitlePlayActions
     let back: () -> Void
     @Environment(TitleActions.self) private var titleActions
     @Environment(PosterRatingsStore.self) private var ratingsStore: PosterRatingsStore?
@@ -226,7 +220,7 @@ struct EditorialTitleHero: View {
             Button {
                 // A swipe that ends on Play, such as one going back, starts nothing.
                 guard !SwipeRecord.latest.isSwipe(at: ContinuousClock.now) else { return }
-                play(request)
+                actions.play(request)
             } label: {
                 ZStack {
                     Image(systemName: "chevron.forward.circle.fill")
@@ -244,22 +238,8 @@ struct EditorialTitleHero: View {
             }
             .buttonStyle(.hoverPlain)
             .contextMenu {
-                Button("Play with Infuse", systemImage: "play.rectangle.on.rectangle") {
-                    Haptics.play(.buttons)
-                    playWithInfuse(request)
-                }
-                Button("Stream Selector", systemImage: "arrow.up.right.square") {
-                    Haptics.play(.buttons)
-                    showStreamSelector(request)
-                }
-                PlayQualityMenuItems(disc: bestDisc) { playAtQuality(request, $0) }
-                if model.downloadManager?.item(for: request) == nil {
-                    Divider()
-                    Button("Download", systemImage: "arrow.down.circle") {
-                        Haptics.play(.buttons)
-                        startDownload(request)
-                    }
-                }
+                TitlePlayMenuItems(request: request, disc: bestDisc, canDownload: model.downloadManager?.item(for: request) == nil,
+                                   actions: actions)
             }
             .task(id: "\(model.detail.preview.identity)|\(isLoadingStreams)") {
                 bestDisc = await ratingsStore?.knownBestDisc(for: model.detail.preview)

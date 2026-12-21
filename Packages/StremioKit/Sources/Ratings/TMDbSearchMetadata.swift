@@ -76,24 +76,20 @@ public struct TMDbSearchHits: Sendable, Equatable {
         let raw: RawMulti
         do { raw = try JSONDecoder().decode(RawMulti.self, from: data) } catch { throw AddonError.invalidJSON }
         guard let results = raw.results else { throw AddonError.invalidJSON }
-        func text(_ value: String?) -> String? {
-            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed?.isEmpty == false ? trimmed : nil
-        }
         var media: [(mediaType: String, entry: TMDbDiscoverEntry, originalName: String?)] = []
         var people: [TMDbTitlePerson] = []
         for hit in results {
-            guard let id = hit.id, id > 0, let name = text(hit.title) ?? text(hit.name) else { continue }
+            guard let id = hit.id, id > 0, let name = hit.title?.nonBlank ?? hit.name?.nonBlank else { continue }
             switch hit.media_type {
             case "movie", "tv":
-                let entry = TMDbDiscoverEntry(tmdbID: id, title: name, overview: text(hit.overview) ?? "", posterPath: hit.poster_path,
-                                              backdropPath: hit.backdrop_path, date: text(hit.release_date) ?? text(hit.first_air_date),
+                let entry = TMDbDiscoverEntry(tmdbID: id, title: name, overview: hit.overview?.nonBlank ?? "", posterPath: hit.poster_path,
+                                              backdropPath: hit.backdrop_path, date: hit.release_date?.nonBlank ?? hit.first_air_date?.nonBlank,
                                               genreIDs: hit.genre_ids ?? [], voteAverage: hit.vote_average, voteCount: hit.vote_count,
-                                              originalLanguage: text(hit.original_language))
-                media.append((hit.media_type ?? "movie", entry, text(hit.original_title) ?? text(hit.original_name)))
+                                              originalLanguage: hit.original_language?.nonBlank)
+                media.append((hit.media_type ?? "movie", entry, hit.original_title?.nonBlank ?? hit.original_name?.nonBlank))
             case "person":
                 guard !people.contains(where: { $0.id == id }) else { continue }
-                let department = text(hit.known_for_department)
+                let department = hit.known_for_department?.nonBlank
                 people.append(TMDbTitlePerson(id: id, name: name, roles: department.map { [$0] } ?? [], isCast: department == "Acting",
                                               profile: TMDbImage.url(hit.profile_path, size: "w342")))
             default:

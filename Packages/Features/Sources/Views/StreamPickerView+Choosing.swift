@@ -75,9 +75,7 @@ extension StreamPickerView {
         let player = preparedPlayer(for: next, item: item)
         // Walking back into the previous session (the app was left or killed, and this is its stream): the player takes its
         // position, track choices and picture over, before it is readied to play.
-        if let snapshot = model.resumeHandoff(for: item), let resuming = player as? any PlaybackSnapshotResuming {
-            resuming.resumePlayback(from: snapshot)
-        }
+        if let snapshot = model.resumeHandoff(for: item) { player.resumePlayback(from: snapshot) }
         streamPreparation = .readying(itemID: item.id, beganAt: readyingBeganAt ?? Date())
         await player.prepare()
         guard !Task.isCancelled, prepared?.player === player else { return false }

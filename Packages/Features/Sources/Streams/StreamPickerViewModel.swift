@@ -48,7 +48,7 @@ final class StreamPickerViewModel {
     private let services: AppServices
     #if canImport(OSLog)
     /// Why Auto Pick chose what it chose: one debug line per release, for the console and for Console.app.
-    private let autoPickLog = Logger(subsystem: "app.blusion.player", category: "auto-pick")
+    private let autoPickLog = OSLog(subsystem: "app.blusion.player", category: "auto-pick")
     #endif
     /// The previous viewing session's store. The app's file store unless one is handed over (tests, previews).
     private let snapshotStore: any PlaybackSnapshotStore
@@ -331,14 +331,6 @@ final class StreamPickerViewModel {
         try? await snapshotStore.save(snapshot)
     }
 
-    /// Sets a session aside: the player's explicit close reports it here until the live player's own loop calls
-    /// `PlaybackSession.clear()`. Also used by tests.
-    func clearSessionResume() async {
-        resumeSnapshot = nil
-        guard persistsSession, !isPrivateSession() else { return }
-        await snapshotStore.clear()
-    }
-
     /// What happens when the user taps a stream.
     func choose(_ item: RankedStream) async -> Choice? {
         switch item.route {
@@ -353,12 +345,6 @@ final class StreamPickerViewModel {
         case .hidden:
             return nil
         }
-    }
-
-    /// The best stream the user can start, in Blusion or in the app they chose, for a one-tap "Play best".
-    func playBest() async -> Choice? {
-        guard let best = bestToPlay else { return nil }
-        return await choose(best)
     }
 
     /// Called by Auto Pick and automatic playback. Uses the selected player policy,
@@ -396,23 +382,12 @@ final class StreamPickerViewModel {
     /// Known details of Auto Pick's current candidate, refreshed as addons answer. Nil until a candidate has details to show.
     var recommendedStreamLabel: String? {
         guard let item = bestToPlay else { return nil }
-        let readiness: String? = StreamAvailability.cacheStatus(for: item.stream) == .cached ? "Cached" : nil
+        let readiness: String? = item.cacheStatus == .cached ? "Cached" : nil
         let details = [readiness, item.quality.resolutionLabel,
                        item.quality.isRemux ? "REMUX" : item.quality.source?.label,
                        StreamDelivery.detect(in: item.stream)?.title].compactMap { $0 }
         return details.isEmpty ? nil : details.joined(separator: " · ")
     }
-
-    /// What Auto Pick goes for, from Settings, said under its button: "Auto Pick prefers Usenet streams".
-    var autoPickSourceNote: String {
-        switch settings.autoPickSource {
-        case .usenet, .debrid: "Auto Pick prefers \(settings.autoPickSource.title) streams"
-        case .balanced: "Auto Pick balances Usenet and Debrid by quality"
-        }
-    }
-
-    /// The saved Auto Pick source, for the picker's note.
-    var autoPickSource: StreamSourcePreference { settings.autoPickSource }
 
     /// The addon Auto Pick waits for under the saved choice: one the user named, Auto's fastest, or nil for every addon.
     private func automaticWaitTarget() async -> UUID? {
@@ -451,12 +426,15 @@ final class StreamPickerViewModel {
         return ContinuousClock.now >= waitTargetAnsweredAt.advanced(by: autoPickSettleWindow)
     }
 
-    /// Logs why the automatic choice is what it is, one line per reason, for each release in ranked order. Debug only: nothing is shown.
+    /// Logs why the automatic choice is what it is, one line per reason, for each release in ranked order. Nothing is ranked or written unless
+    /// debug logging is being read.
     private func logAutomaticChoice() {
         #if canImport(OSLog)
+        guard autoPickLog.isEnabled(type: .debug) else { return }
+        let log = Logger(autoPickLog)
         let ranked = AutoStreamRanking.ranked(listing.items, duration: request.expectedDuration, preferences: rankingPreferences)
         for explanation in AutoStreamRanking.explain(ranked) {
-            autoPickLog.debug("""
+            log.debug("""
                 \(explanation.rank, privacy: .public). \(explanation.title, privacy: .private): \
                 \(explanation.reasons.joined(separator: "; "), privacy: .public)
                 """)

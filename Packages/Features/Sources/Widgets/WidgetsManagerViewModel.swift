@@ -39,15 +39,7 @@ final class WidgetsManagerViewModel {
 
     /// An import that refers to addons which are not installed, waiting for the user's decision.
     struct PendingImport: Equatable, Sendable {
-        let widgetCount: Int
         let missingAddonHosts: [String]
-    }
-
-    /// One setting of a widget, such as "Card shape: Poster", as the Widgets list reveals it under the widget's row.
-    struct WidgetDetail: Identifiable, Equatable, Sendable {
-        let id: Int
-        let label: String
-        let value: String
     }
 
     private(set) var widgets: [HomeWidget] = []
@@ -213,17 +205,6 @@ final class WidgetsManagerViewModel {
         await commit(current.filter { $0.id != id })
     }
 
-    func remove(atOffsets offsets: IndexSet) async {
-        let shown = widgets.map(\.id)
-        guard let current = await savedList() else { return }
-        guard current.map(\.id) == shown else { changedElsewhere(); return }
-        let kept = current.enumerated()
-            .filter { !offsets.contains($0.offset) || !WidgetsManagerViewModel.isRemovable($0.element) }
-            .map(\.element)
-        guard kept.count < current.count else { return }
-        await commit(kept)
-    }
-
     /// SwiftUI `onMove` shape: the widgets at `offsets` end up before `destination`, an index into the list as it is now.
     func move(fromOffsets offsets: IndexSet, toOffset destination: Int) async {
         let shown = widgets.map(\.id)
@@ -347,7 +328,7 @@ final class WidgetsManagerViewModel {
             pendingData = data
             pendingMode = mode
             pendingLinks = result.missingAddonLinks
-            pendingImport = PendingImport(widgetCount: result.widgets.count, missingAddonHosts: result.missingAddonHosts)
+            pendingImport = PendingImport(missingAddonHosts: result.missingAddonHosts)
             clearMessage()
             return
         }
@@ -384,7 +365,7 @@ final class WidgetsManagerViewModel {
         return imported.count
     }
 
-    // MARK: Describing sources and widgets
+    // MARK: Describing sources
 
     /// "Popular Movies · Cinemeta", "Trakt list · Daily Picks by tvgeniekodi", "Not supported (anilistCatalog)",
     /// "Catalog from example.com (addon not installed)".
@@ -410,96 +391,6 @@ final class WidgetsManagerViewModel {
         case .unsupported(let kind):
             return "Not supported (\(kind))"
         }
-    }
-
-    /// A short summary for a widget's row in the manager list: "Row · Popular Movies · Cinemeta", "Collection · 12 tiles", and so on.
-    func summary(of widget: HomeWidget) -> String {
-        switch widget.content {
-        case .row(let row): return "\(row.layout.map { WidgetStyle($0).rawValue } ?? "Row") · \(describe(row.source))"
-        case .hero(let row): return "Spotlight · \(describe(row.source))"
-        case .banner(let row): return "Carousel · \(describe(row.source))"
-        case .collection(let tiles): return "Collection · \(WidgetsManagerViewModel.plural(tiles.count, "tile"))"
-        case .continueWatching: return "Continue"
-        case .blusionTV: return "Blusion TV"
-        case .unsupported(let type): return "Can't show yet · \(type)"
-        }
-    }
-
-    /// Every setting of a widget, in the order the editor shows them, for the Widgets list to reveal under its row. A collection lists each
-    /// tile with its sources.
-    func details(of widget: HomeWidget) -> [WidgetDetail] {
-        var lines: [(label: String, value: String)] = [("Type", WidgetsManagerViewModel.kindName(of: widget))]
-        switch widget.content {
-        case .row(let row), .hero(let row), .banner(let row):
-            let presentation = row.presentation
-            lines += [
-                ("Source", describe(row.source)),
-                ("Items", "\(row.limit)"),
-                ("Card shape", WidgetsManagerViewModel.name(of: presentation.aspectRatio)),
-                ("Card size", WidgetsManagerViewModel.name(of: presentation.cardStyle)),
-                ("Ratings", WidgetsManagerViewModel.yesNo(presentation.showsRatings)),
-                ("Providers", WidgetsManagerViewModel.yesNo(presentation.showsProviders)),
-                ("Numbered", WidgetsManagerViewModel.yesNo(presentation.showsRank)),
-                ("Better Posters", WidgetsManagerViewModel.yesNo(presentation.usesBetterPosters)),
-                ("Saved for", WidgetsManagerViewModel.savedText(seconds: row.cacheTTL)),
-            ]
-        case .collection(let tiles):
-            lines.append(("Tiles", WidgetsManagerViewModel.plural(tiles.count, "tile")))
-            for tile in tiles {
-                let sources = tile.sources.map { describe($0) }.joined(separator: " + ")
-                lines.append((tile.title.isEmpty ? "Untitled tile" : tile.title, sources.isEmpty ? "No source" : sources))
-            }
-        case .continueWatching:
-            lines.append(("Shows", "Titles in progress, from Trakt and this device"))
-        case .blusionTV:
-            lines.append(("Shows", "What is on each of your channels now"))
-        case .unsupported:
-            lines.append(("Status", "Blusion can't show this kind of row yet."))
-        }
-        lines.append(("Title", widget.hideTitle ? "Hidden" : "Shown"))
-        return lines.enumerated().map { WidgetDetail(id: $0.offset, label: $0.element.label, value: $0.element.value) }
-    }
-
-    private static func kindName(of widget: HomeWidget) -> String {
-        switch widget.content {
-        case .row(let row):
-            if let layout = row.layout { return WidgetStyle(layout).rawValue }
-            return row.presentation.showsRank ? "Numbered row" : "Row"
-        case .hero: return "Spotlight"
-        case .banner: return "Carousel"
-        case .collection: return "Collection"
-        case .continueWatching: return "Continue Watching"
-        case .blusionTV: return "Blusion TV"
-        case .unsupported(let type): return "Not supported (\(type))"
-        }
-    }
-
-    private static func name(of ratio: WidgetPresentation.AspectRatio) -> String {
-        switch ratio {
-        case .poster: return "Poster"
-        case .wide: return "Wide"
-        case .square: return "Square"
-        }
-    }
-
-    private static func name(of style: WidgetPresentation.CardStyle) -> String {
-        switch style {
-        case .small: return "Small"
-        case .medium: return "Medium"
-        case .large: return "Large"
-        }
-    }
-
-    private static func yesNo(_ value: Bool) -> String {
-        value ? "Yes" : "No"
-    }
-
-    /// How long a loaded page is kept: "1 hour", "5 minutes", or "Not saved" when it is always asked again.
-    private static func savedText(seconds: Int) -> String {
-        if seconds == 0 { return "Not saved" }
-        if seconds % 3600 == 0 { return plural(seconds / 3600, "hour") }
-        if seconds % 60 == 0 { return plural(seconds / 60, "minute") }
-        return plural(seconds, "second")
     }
 
     /// The name a source gives a widget unless the user types another: the genre or catalog title, the Trakt list or feed name.
@@ -533,28 +424,6 @@ final class WidgetsManagerViewModel {
 
     // MARK: Making widgets
 
-    /// A row of one catalog, optionally filtered to a genre. Gets a new id.
-    static func makeRow(title: String, choice: CatalogChoice, genre: String? = nil, presentation: WidgetPresentation = WidgetPresentation(),
-                               limit: Int = 20) -> HomeWidget {
-        let row = RowConfiguration(source: .addonCatalog(catalogReference(choice, genre: genre)), presentation: presentation, limit: limit)
-        return HomeWidget(title: title, content: .row(row))
-    }
-
-    /// A row of a Trakt list or feed, titled as the list or feed is named.
-    static func makeTraktRow(_ source: WidgetSource) -> HomeWidget {
-        HomeWidget(title: traktTitle(source), content: .row(RowConfiguration(source: source)))
-    }
-
-    /// The large paging spotlight of a Trakt list or feed.
-    static func makeTraktSpotlight(_ source: WidgetSource) -> HomeWidget {
-        HomeWidget(title: traktTitle(source), hideTitle: true, content: .hero(RowConfiguration(source: source, limit: 8)))
-    }
-
-    /// The featured banner of a Trakt list: its first title large, the rest in a row below.
-    static func makeTraktBanner(_ source: WidgetSource) -> HomeWidget {
-        HomeWidget(title: traktTitle(source), content: .banner(RowConfiguration(source: source, limit: 20)))
-    }
-
     /// The name a Trakt list or feed is shown under, or "Trakt" for any other source.
     static func traktTitle(_ source: WidgetSource) -> String {
         switch source {
@@ -562,18 +431,6 @@ final class WidgetsManagerViewModel {
         case .traktFeed(let feed): return feed.title
         case .addonCatalog, .tmdbDiscover, .unsupported: return "Trakt"
         }
-    }
-
-    /// The large paging spotlight of one catalog, as the automatic layout makes it.
-    static func makeHero(choice: CatalogChoice, genre: String? = nil) -> HomeWidget {
-        let row = RowConfiguration(source: .addonCatalog(catalogReference(choice, genre: genre)), limit: 8)
-        return HomeWidget(title: choice.title, hideTitle: true, content: .hero(row))
-    }
-
-    /// The featured banner of one catalog, as the add sheet makes it.
-    static func makeBanner(choice: CatalogChoice, genre: String? = nil) -> HomeWidget {
-        let row = RowConfiguration(source: .addonCatalog(catalogReference(choice, genre: genre)), limit: 20)
-        return HomeWidget(title: choice.title, content: .banner(row))
     }
 
     /// A collection with one tile per genre of the catalog, or per genre in `genres` (in the catalog's order). Each tile opens that genre's

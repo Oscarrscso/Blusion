@@ -3,12 +3,6 @@ import Foundation
 /// The picker's data, built incrementally as addons answer. Pure value type: every mutation re-derives the visible, de-duplicated,
 /// ranked list, so ordering never depends on the order in which addons happened to reply.
 public struct StreamListing: Sendable, Equatable {
-    public struct Group: Sendable, Equatable, Identifiable {
-        public let addon: AddonSummary
-        public let streams: [RankedStream]
-        public var id: UUID { addon.id }
-    }
-
     public struct Failure: Sendable, Equatable, Identifiable {
         public let addon: AddonSummary
         public let error: AddonError
@@ -34,6 +28,7 @@ public struct StreamListing: Sendable, Equatable {
         let indexInAddon: Int
         let stream: AddonStream
         let quality: StreamQuality
+        let cacheStatus: StreamCacheStatus
         let key: String
     }
 
@@ -60,17 +55,6 @@ public struct StreamListing: Sendable, Equatable {
     public var isLoading: Bool { !pending.isEmpty }
     public var isEmpty: Bool { items.isEmpty }
 
-    /// Visible streams grouped by addon, addons in the user's order, streams in rank order.
-    public var groups: [Group] {
-        order.compactMap { id in
-            let streams = items.filter { $0.addon.id == id }
-            return streams.isEmpty ? nil : Group(addon: streams[0].addon, streams: streams)
-        }
-    }
-
-    /// The best stream the user can start, in Blusion or in the app they chose. Ranking decides between the two kinds.
-    public var best: RankedStream? { items.first { $0.route.isWatchable } }
-
     /// Every stream Blusion's own player can play, best first: the coordinator's auto-advance list.
     public var playable: [RankedStream] { items.filter { $0.route.isPlayable } }
 
@@ -88,7 +72,7 @@ public struct StreamListing: Sendable, Equatable {
             entries.removeAll { $0.addon.id == response.addon.id }
             for (index, stream) in streams.enumerated() {
                 entries.append(Entry(addon: response.addon, addonIndex: addonIndex, indexInAddon: index, stream: stream,
-                                     quality: StreamQuality.parse(stream),
+                                     quality: StreamQuality.parse(stream), cacheStatus: StreamAvailability.cacheStatus(for: stream),
                                      key: StreamIdentity.key(for: stream)))
             }
         }
@@ -137,7 +121,7 @@ public struct StreamListing: Sendable, Equatable {
                 continue
             }
             let candidate = RankedStream(id: entry.key, stream: entry.stream, addon: entry.addon, alsoProvidedBy: [], quality: quality,
-                                         container: container, route: route, addonIndex: entry.addonIndex, indexInAddon: entry.indexInAddon)
+                                         cacheStatus: entry.cacheStatus, container: container, route: route, addonIndex: entry.addonIndex, indexInAddon: entry.indexInAddon)
             if var existing = best[entry.key] {
                 if StreamRanking.isOrdered(candidate, before: existing, preferences: preferences) {
                     var winner = candidate

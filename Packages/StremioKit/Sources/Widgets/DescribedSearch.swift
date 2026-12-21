@@ -31,31 +31,6 @@ public struct DescribedSearch: Sendable, Equatable {
         self.maximumRuntime = maximumRuntime
     }
 
-    /// This reading, with the years, runtimes and lowest score that `words` states outright taking the place of this one's. The keyword
-    /// reader reads "before 2010" or "under two hours" exactly, where the on-device model sometimes puts a year at the wrong end.
-    public func correcting(with words: DescribedSearch) -> DescribedSearch {
-        var corrected = self
-        if words.earliestYear != nil || words.latestYear != nil {
-            corrected.earliestYear = words.earliestYear
-            corrected.latestYear = words.latestYear
-        }
-        if words.maximumRuntime != nil { corrected.maximumRuntime = words.maximumRuntime }
-        if words.minimumRuntime != nil { corrected.minimumRuntime = words.minimumRuntime }
-        if corrected.minimumScore == nil { corrected.minimumScore = words.minimumScore }
-        // A model sometimes misses explicit relationship/story topics, such as "about brothers".
-        // Preserve those concrete subjects even when it inferred only a broad Comedy genre.
-        for mood in words.moods where !corrected.moods.contains(where: { $0.caseInsensitiveCompare(mood) == .orderedSame }) {
-            if Self.storyTopics.contains(mood) { corrected.moods.insert(mood, at: 0) }
-        }
-        corrected.moods = Array(corrected.moods.prefix(Self.maxMoods))
-        // Explicit genre wording must win over an inferred genre: "funny movies about brothers"
-        // is Comedy, not an unspecified Romance simply because both mention relationships.
-        if !words.genres.isEmpty { corrected.genres = words.genres }
-        for genre in words.excludedGenres where !corrected.excludedGenres.contains(genre) { corrected.excludedGenres.append(genre) }
-        corrected.genres.removeAll { corrected.excludedGenres.contains($0) }
-        return corrected
-    }
-
     /// The most moods looked up as keywords: each is one TMDb request.
     public static let maxMoods = 3
 
@@ -105,13 +80,13 @@ extension DescribedSearch {
     /// gritty" reads as a description while "The Dark Knight Rises", "War of the Worlds" or "Scary Movie 2" stay title searches.
     public static func readsLikeDescription(_ text: String) -> Bool {
         if isFilterOnly(text) { return true }
-        let words = words(text)
+        let words = TMDbDiscoverQuery.titleWords(text)
         guard words.count >= 3 else { return false }
         let joined = " " + words.joined(separator: " ") + " "
-        let cues = words.filter { descriptionWords.contains($0) || moodWords.contains($0) || decade($0) != nil }.count
+        let cues = words.filter { descriptionWords.contains($0) || moodWords.contains($0) || TMDbDiscoverQuery.decadeStart($0) != nil }.count
             + TMDbDiscoverQuery.genreNames(in: joined).count
         if words.count >= 4 { return cues >= 2 }
-        return cues >= 3 || (cues >= 2 && words.contains { decade($0) != nil })
+        return cues >= 3 || (cues >= 2 && words.contains { TMDbDiscoverQuery.decadeStart($0) != nil })
     }
 
     /// Only fully explicit filter requests can be shown before semantic ranking finishes.
@@ -127,13 +102,13 @@ extension DescribedSearch {
             "crime", "documentary", "documentaries", "drama", "family", "fantasy", "history", "historical", "horror",
             "mystery", "romance", "romantic", "science", "fiction", "sci", "fi", "scifi", "thriller", "war", "western"
         ]
-        return words(text).allSatisfy { allowed.contains($0) || decade($0) != nil || Int($0) != nil }
+        return TMDbDiscoverQuery.titleWords(text).allSatisfy { allowed.contains($0) || TMDbDiscoverQuery.decadeStart($0) != nil || Int($0) != nil }
     }
 
     /// The filters a description names, read word by word: films or series, genres, a decade or "before/after/since" a year, "great
     /// reviews", "under two hours", and mood words. Used where the on-device model is not available.
     public static func reading(_ text: String) -> DescribedSearch {
-        let words = words(text)
+        let words = TMDbDiscoverQuery.titleWords(text)
         let joined = " " + words.joined(separator: " ") + " "
         var search = DescribedSearch()
         let namesTV = words.contains(where: { ["tv", "series", "show", "shows", "television"].contains($0) })
@@ -154,7 +129,7 @@ extension DescribedSearch {
             search.genres.append("Comedy")
         }
         for (index, word) in words.enumerated() {
-            if let start = decade(word) {
+            if let start = TMDbDiscoverQuery.decadeStart(word) {
                 search.earliestYear = start
                 search.latestYear = start + 9
             } else if let year = Int(word), (1900...2100).contains(year), index > 0 {
@@ -189,20 +164,6 @@ extension DescribedSearch {
         return search
     }
 
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-    }
-
-    /// The first year of "1990s" or "90s", else nil.
-    private static func decade(_ word: String) -> Int? {
-        guard word.hasSuffix("s"), let value = Int(word.dropLast()), value % 10 == 0 else { return nil }
-        switch word.count {
-        case 3: return value >= 30 ? 1900 + value : 2000 + value
-        case 5 where value >= 1900: return value
-        default: return nil
-        }
-    }
-
     private static let descriptionWords: Set<String> = [
         "film", "films", "movie", "movies", "show", "shows", "series", "something", "anything", "before", "after", "since", "with",
         "about", "where", "set", "reviews", "rated", "featuring", "starring", "under", "less", "more", "vibe", "vibes", "feel",
@@ -227,7 +188,7 @@ extension TMDbDiscoverQuery {
     /// The genre a name means for a kind, read with the widgets' table ("sci-fi", "Science Fiction" and "scifi" are all one), or TMDb's
     /// genre of that exact name. Nil when the kind has no such genre.
     public static func genre(named name: String, kind: Kind) -> Named? {
-        let phrase = " " + phraseWords(name).joined(separator: " ") + " "
+        let phrase = " " + titleWords(name).joined(separator: " ") + " "
         for clue in genreClues where clue.phrases.contains(where: { phrase.contains(" \($0) ") }) {
             return kind == .movie ? clue.movie : clue.series
         }
@@ -247,9 +208,5 @@ extension TMDbDiscoverQuery {
     /// The genre names a text uses, in the table's order, as films name them.
     static func genreNames(in text: String) -> [String] {
         genreClues.filter { clue in clue.phrases.contains { text.contains(" \($0) ") } }.compactMap { $0.movie?.name }
-    }
-
-    private static func phraseWords(_ text: String) -> [String] {
-        text.lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
     }
 }

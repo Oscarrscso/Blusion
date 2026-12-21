@@ -219,22 +219,7 @@ extension AppearancePreferences {
             case .standard: "Default"
             case .serif: "New York"
             case .monospaced: "Mono"
-            case .avenir: "Avenir"
-            case .avenirNext: "Avenir Next"
-            case .futura: "Futura"
-            case .gillSans: "Gill Sans"
-            case .helveticaNeue: "Helvetica Neue"
-            case .helvetica: "Helvetica"
-            case .arial: "Arial"
-            case .verdana: "Verdana"
-            case .trebuchet: "Trebuchet MS"
-            case .avenirNextCondensed: "Avenir Next Condensed"
-            case .galvji: "Galvji"
-            case .dinAlternate: "DIN Alternate"
-            case .charter: "Charter"
-            case .georgia: "Georgia"
-            case .optima: "Optima"
-            default: rawValue.capitalized
+            default: familyName ?? rawValue.capitalized
             }
         }
 

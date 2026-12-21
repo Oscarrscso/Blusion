@@ -9,8 +9,6 @@ extension PlayerViewModel {
 
     var audioTracks: [MediaTrack] { state.audioTracks }
 
-    var selectedAudioTrackID: String? { state.selectedAudioTrackID }
-
     var audioDelay: TimeInterval { coordinator?.audioDelay ?? 0 }
 
     func selectAudioTrack(id: String) {

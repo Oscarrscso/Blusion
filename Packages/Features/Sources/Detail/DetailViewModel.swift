@@ -79,7 +79,6 @@ final class DetailViewModel {
     var reviewConsensus: String?
     var isSummarizingReviews = false
     var reviewSummaryError: String?
-    var reviewedCount = 0
     @ObservationIgnored var reviewSummaryRequest = UUID()
     /// The YouTube trailers and teasers TMDb lists for the title. Empty until TMDb answers, or when no read token is saved.
     var tmdbVideos: [TMDbVideo] = []
@@ -303,10 +302,7 @@ final class DetailViewModel {
     /// True once Shuffle has been tapped: later picks are not looked up ahead.
     var hasTakenShuffle = false
 
-    /// Share of the movie that is saved and resumable (0...1). Nil when it has not started, is watched or cannot be resumed.
-    func progressFraction(for request: StreamRequest) -> Double? { progressFractions[request.identity] }
-
-    /// The same for an episode of this series.
+    /// Share of an episode that is saved and resumable (0...1). Nil when it has not started, is watched or cannot be resumed.
     func progressFraction(for video: Video) -> Double? { progressFractions[episodeIdentity(video)] }
 
     /// Separate landscape and portrait heroes. Keep the transition's poster until the artwork lookup finishes. Falls back to the
@@ -322,9 +318,6 @@ final class DetailViewModel {
     var logoCandidates: [URL] {
         HeroLogos.candidates(preview: preview.logo, artwork: tmdbArtwork, imdbID: preview.id, artworkReady: !isLoadingArtwork)
     }
-
-    /// The title's logo (a transparent image), when the preview or the TMDb lookup has one. A later candidate stands in when this one fails.
-    var logoURL: URL? { logoCandidates.first }
 
     /// Whether the portrait picture already carries the title, so the separate logo is not shown in portrait.
     var portraitHidesLogo: Bool { tmdbArtwork?.portraitHidesLogo ?? false }
@@ -361,11 +354,6 @@ final class DetailViewModel {
     /// True from a rating's tap until its page has loaded (or failed to), so the rating shows a spinner, and the reviews stay collapsed.
     var reviewsLoading = false
     @ObservationIgnored var reviewsLoadTimeout: Task<Void, Never>?
-
-    var subtitle: String {
-        [detail.preview.releaseInfo, detail.preview.runtime, detail.preview.imdbRating.map { "★ \(ScoreText.wholeScore($0))" }]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
 
     /// Episodes in watching order: regular seasons, then specials, then any episode the addon gave no season.
     var watchingOrder: [Video] {

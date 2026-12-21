@@ -5,8 +5,8 @@ import Foundation
 public struct YouTubeEmbedCheck: Sendable {
     /// What YouTube says about one video.
     public struct Answer: Sendable, Equatable {
-        /// False only when YouTube says the video cannot be embedded or is not there. True when it can be embedded, and also when no answer
-        /// could be had, so the player itself decides.
+        /// False only when YouTube says the video cannot be embedded or is not there: 400, 401, 403 or 404. True when it can be embedded,
+        /// and also when no answer could be had (offline, a timeout, any other failure), so the player itself decides.
         public let allowsEmbedding: Bool
         /// The picture's width over its height as YouTube gives it, nil when YouTube gave none.
         public let aspectRatio: Double?
@@ -21,13 +21,7 @@ public struct YouTubeEmbedCheck: Sendable {
 
     public init(client: AddonClient) { self.client = client }
 
-    /// False only when YouTube says the video cannot be embedded or is not there: 400, 401, 403 or 404. True when it can be embedded,
-    /// and also when no answer could be had (offline, a timeout, any other failure), so the player itself decides.
-    public func allowsEmbedding(videoID: String) async -> Bool {
-        await check(videoID: videoID).allowsEmbedding
-    }
-
-    /// Whether the video may be embedded (see `allowsEmbedding(videoID:)`), and the shape of its picture when YouTube's answer has one.
+    /// Whether the video may be embedded, and the shape of its picture when YouTube's answer has one.
     public func check(videoID: String) async -> Answer {
         guard let url = Self.url(videoID: videoID) else { return Answer(allowsEmbedding: false) }
         do {

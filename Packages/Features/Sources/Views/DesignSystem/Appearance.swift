@@ -119,8 +119,6 @@ extension AppearancePreferences {
         }
     }
 
-    static func design(_ font: FontStyle) -> Font.Design? { systemDesign(font) }
-
     func face(for role: TextRole) -> FontStyle { resolvedText(for: role).font }
 
     /// The token's own weight, unless this role has been given one. Reading's Bold keeps it too: the root's `bold()` makes that text
@@ -185,11 +183,6 @@ extension AppearancePreferences {
             return Font.custom(family, size: size, relativeTo: style).weight(weight)
         }
         return Font.system(style, design: Self.systemDesign(face), weight: weight)
-    }
-
-    /// The same face as `font(style:weight:role:)`, for text laid out in UIKit.
-    func uiFont(style: UIFont.TextStyle, weight: UIFont.Weight = .regular, role: TextRole, traits: UITraitCollection? = nil) -> UIFont {
-        Self.font(face: face(for: role), style: style, weight: weight, traits: traits)
     }
 
     /// `face` at `style`, scaled for Dynamic Type. A missing named face falls back to the system font.

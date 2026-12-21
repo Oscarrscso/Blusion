@@ -23,23 +23,3 @@ public struct AddonLogger: Sendable {
         sink.write(level, Redactor.redact(text: message()))
     }
 }
-
-/// Captures log lines; used by tests to prove that tokens never reach logs.
-public final class MemoryLogSink: LogSink, @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [String] = []
-
-    public init() {}
-
-    public func write(_ level: LogLevel, _ message: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        storage.append("[\(level.rawValue)] \(message)")
-    }
-
-    public var lines: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage
-    }
-}

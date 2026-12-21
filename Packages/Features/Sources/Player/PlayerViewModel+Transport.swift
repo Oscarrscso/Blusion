@@ -27,12 +27,6 @@ extension PlayerViewModel {
         await recordSessionSnapshot(force: true)
     }
 
-    func nextStream() async {
-        endHeldSpeed()
-        showControls()
-        await coordinator?.advance()
-    }
-
     /// Selection is explicit: opening the stream menu itself never switches or plays media.
     func selectStream(at index: Int) async {
         endHeldSpeed()
@@ -178,9 +172,9 @@ extension PlayerViewModel {
         if controlsVisible { controlsVisible = false } else { showControls() }
     }
 
-    /// Call periodically. Hides the controls after a few idle seconds (Settings → Player's Hide controls, three by default, as
-    /// `controlsHideDelay`; never when set to zero), but only while playing (or stalled while meant to play, so the picture is clear and the spinner
-    /// stands alone) and not scrubbing.
+    /// Call periodically. Hides the controls after a few idle seconds (Settings → Player's Hide controls, three by default; never when set
+    /// to zero), but only while playing (or stalled while meant to play, so the picture is clear and the spinner stands alone) and not
+    /// scrubbing.
     func hideControlsIfIdle() {
         let seconds = settings.player.controlsHideSeconds
         guard seconds > 0, controlsVisible, wantsPlayback, !isScrubbing,

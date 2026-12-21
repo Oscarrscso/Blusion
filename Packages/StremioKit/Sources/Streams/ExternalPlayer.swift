@@ -140,10 +140,6 @@ public enum ExternalPlayerCallback {
         callbackURL(token: token, outcome: "failed")
     }
 
-    /// `blusion://x-callback-url/saved`: where the player app comes back to once it has saved a stream. It only brings Blusion back, so
-    /// `parse(_:)` does not read it.
-    public static let savedURL = URL(string: "\(scheme)://\(host)/saved")
-
     /// Reads one of the two URLs above as the player called it back (with its query). nil for any other URL.
     /// Lenient: accepts `position` as an integer or decimal string, ignores unknown parameters and a missing query.
     public static func parse(_ url: URL) -> (token: String, result: ExternalPlaybackResult)? {

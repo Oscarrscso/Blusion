@@ -170,3 +170,11 @@ enum LenientURL {
 struct DroppedItem: Error {
     let reason: String
 }
+
+extension String {
+    /// The text without the space around it, or nil when nothing is left.
+    var nonBlank: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}

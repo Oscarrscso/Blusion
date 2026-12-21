@@ -43,10 +43,6 @@ public enum ByteRange {
 /// Rewrites an HLS playlist so every segment, key, map and sub-playlist URI goes back through the custom scheme.
 /// Without this AVPlayer would fetch absolute URIs directly, without the headers.
 public enum HLSPlaylistRewriter {
-    public static func looksLikePlaylist(_ data: Data) -> Bool {
-        ContainerSniffingBridge.isHLS(data)
-    }
-
     public static func rewrite(_ playlist: String, baseURL: URL, map: (URL) -> URL?) -> String {
         // "\r\n" is ONE Character in Swift, so splitting on "\n" would not split a CRLF playlist at all: normalise first.
         let normalised = playlist.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -77,13 +73,5 @@ public enum HLSPlaylistRewriter {
             rest = rest[end...]
         }
         return result + rest
-    }
-}
-
-/// Tiny shim so HLSPlaylistRewriter doesn't need the whole sniffer: a playlist starts with #EXTM3U.
-enum ContainerSniffingBridge {
-    static func isHLS(_ data: Data) -> Bool {
-        let head = String(decoding: data.prefix(16), as: UTF8.self).drop { $0.isWhitespace || $0 == "\u{FEFF}" }
-        return head.hasPrefix("#EXTM3U")
     }
 }

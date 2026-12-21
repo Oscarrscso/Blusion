@@ -520,13 +520,8 @@ public struct SubtitleTimeline: Sendable, Equatable {
         self.maxDuration = cues.map { $0.end - $0.start }.max() ?? 0
     }
 
-    /// Text to show at `position` seconds of playback. `offset` delays the subtitles (positive) or advances them (negative).
-    public func text(at position: TimeInterval, offset: TimeInterval = 0) -> String? {
-        let active = activeIndices(at: position - offset)
-        return active.isEmpty ? nil : active.reversed().map { cues[$0].text }.joined(separator: "\n")
-    }
-
-    /// Cues active at `position`, in start order then layer, for renderers that need spans, positions and layers.
+    /// Cues active at `position` seconds of playback, in start order then layer, for renderers that need spans, positions and layers.
+    /// `offset` delays the subtitles (positive) or advances them (negative).
     public func cues(at position: TimeInterval, offset: TimeInterval = 0) -> [SubtitleCue] {
         activeIndices(at: position - offset)
             .sorted { lhs, rhs in

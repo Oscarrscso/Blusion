@@ -28,14 +28,14 @@ public enum StreamDelivery: String, Sendable, Equatable, Hashable, CaseIterable 
         // Usenet first: TorBox fetches both, so a TorBox Usenet stream also carries the debrid service's tag.
         let scalars = text.unicodeScalars
         if scalars.contains("\u{1F4F0}") || scalars.contains("\u{1F5DE}") || matches(usenetWords, in: text) { return .usenet }
-        if scalars.contains("\u{2601}") || matches(debridWords, in: text) || hasServiceTag(text) { return .debrid }
+        if scalars.contains("\u{2601}") || matches(debridWords, in: text) || hasTag(serviceTag, in: text) { return .debrid }
         return nil
     }
 
-    /// A debrid service's tag in capitals: "RD", "AD", "PM", "TB", "TRB", alone or as "[RD+]". A "TB" after a number is a size ("1.2 TB").
-    private static func hasServiceTag(_ text: String) -> Bool {
-        guard let serviceTag else { return false }
-        return serviceTag.matches(in: text, range: NSRange(text.startIndex..., in: text)).contains { match in
+    /// Whether the text has one of the service tags `expression` finds. A "TB" after a number is a size ("1.2 TB"), not a service.
+    static func hasTag(_ expression: NSRegularExpression?, in text: String) -> Bool {
+        guard let expression else { return false }
+        return expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).contains { match in
             guard let found = Range(match.range, in: text) else { return false }
             let before = text[..<found.lowerBound].reversed().first { !$0.isWhitespace }
             return !(before.map { $0.isNumber || $0 == "." || $0 == "," } ?? false)
@@ -45,9 +45,10 @@ public enum StreamDelivery: String, Sendable, Equatable, Hashable, CaseIterable 
     private static let usenetWords = try? NSRegularExpression(pattern: #"\b(usenet|nzb|easynews|newsgroups?)\b"#, options: .caseInsensitive)
     private static let debridWords = try? NSRegularExpression(
         pattern: #"\b(debrid|real-?debrid|all-?debrid|premiumize|tor ?box|debrid-?link)\b"#, options: .caseInsensitive)
+    /// A debrid service's tag in capitals: "RD", "AD", "PM", "TB", "TRB", alone or as "[RD+]".
     private static let serviceTag = try? NSRegularExpression(pattern: #"(?<![A-Za-z0-9])(RD|AD|PM|TB|TRB)(?![A-Za-z0-9])"#)
 
-    private static func matches(_ expression: NSRegularExpression?, in text: String) -> Bool {
+    static func matches(_ expression: NSRegularExpression?, in text: String) -> Bool {
         expression?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 }

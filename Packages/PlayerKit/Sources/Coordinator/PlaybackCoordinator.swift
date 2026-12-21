@@ -113,16 +113,6 @@ public final class PlaybackCoordinator {
         await tryCandidate(at: 0, startPosition: resumeFrom)
     }
 
-    /// "Try the next stream" from the UI.
-    public func advance() async {
-        guard !stopped else { return }
-        guard candidateIndex + 1 < plan.candidates.count else {
-            notice = "There are no other streams to try."   // keep what is playing
-            return
-        }
-        await moveOn(startPosition: lastPosition)
-    }
-
     /// A stream explicitly chosen from the player menu. Opening the menu has no playback side effects.
     public func selectCandidate(at index: Int) async {
         guard !stopped, plan.candidates.indices.contains(index), index != candidateIndex else { return }
@@ -145,8 +135,6 @@ public final class PlaybackCoordinator {
 
     public func play() { isPlaybackRequested = true; engine?.play() }
     public func pause() { isPlaybackRequested = false; engine?.pause() }
-    /// A stall is still playing as far as the viewer is concerned, so the button pauses it rather than asking to play again.
-    public func togglePlayPause() { state.isPlayingOrBuffering ? pause() : play() }
     public func seek(to position: TimeInterval) async { await engine?.seek(to: max(0, position)) }
     public func skip(by seconds: TimeInterval) async {
         let target = state.position + seconds

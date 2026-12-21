@@ -84,7 +84,6 @@ final class SearchViewModel {
         pickQuery = text
         query = text
         begin(text)
-        submittedTerm = text
         // Set now, so the field's change to these words does not start the search a second time.
         activeTerm = text
         task = Task { [weak self] in
@@ -149,13 +148,6 @@ final class SearchViewModel {
     var discovery: AISearchPlan? { didSet { resolveGenreFilters() } }
     /// Set once a chip was changed: the plan a retry searches again, without reading the words again.
     var editedPlan: AISearchPlan?
-    /// The words the full results were asked for, by Return, a recent search or a suggestion. While the field holds anything else
-    /// the screen may show suggestions instead.
-    var submittedTerm: String?
-
-    /// Titles and people found earlier on this screen, newest first: what suggestions are made from before the network answers.
-    @ObservationIgnored var knownTitles: [MetaPreview] = []
-    @ObservationIgnored var knownPeople: [TMDbTitlePerson] = []
     @ObservationIgnored var memo: (inputs: RankInputs, lists: [SearchScope: [MetaPreview]])?
 
     /// Where the results come from. While typing, the last words' results stay on screen until each source answers the new ones.
@@ -199,9 +191,5 @@ final class SearchViewModel {
     }
     /// Nothing came back and every addon failed because the device is offline.
     var isOffline: Bool { !hasResults && Connectivity.isOffline(failures.map(\.error)) }
-    /// "No results" needs a source that could have answered; with none the screen says so instead.
-    var showsNoResults: Bool {
-        phase == .done && aiPhase == .done && !isResolvingGenres && !hasResults && failures.isEmpty && aiIssue == nil && (hasSearchableAddons || hasTMDb)
-    }
     var showsNoSearchableAddons: Bool { !hasSearchableAddons && !hasTMDb }
 }

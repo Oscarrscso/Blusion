@@ -24,10 +24,6 @@ public struct ReviewRatings: Sendable, Codable, Equatable {
         self.myAnimeListURL = myAnimeListURL
         self.isAnime = isAnime
     }
-
-    public var isEmpty: Bool {
-        imdb == nil && rottenTomatoes == nil && metacritic == nil && tmdb == nil && tmdbURL == nil && myAnimeList == nil && myAnimeListURL == nil
-    }
 }
 
 /// Links never guess a review-page slug from the title. A search link says so in the UI.

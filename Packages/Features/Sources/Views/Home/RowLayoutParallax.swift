@@ -73,10 +73,6 @@ private struct ParallaxCard: View {
     let showsRating: Bool
     @Environment(\.displayScale) private var displayScale
 
-    private var backdrop: URL? {
-        PosterQuality.landscape(item.background) ?? MetahubArtwork.background(imdbID: item.id) ?? PosterQuality.poster(for: item)
-    }
-
     private var synopsis: String? {
         let text = item.description?.trimmingCharacters(in: .whitespacesAndNewlines)
         return text?.isEmpty == false ? text : nil
@@ -89,7 +85,7 @@ private struct ParallaxCard: View {
             Color.clear
                 .frame(width: width, height: height)
                 .overlay {
-                    ArtworkImage(url: backdrop, title: item.name,
+                    ArtworkImage(url: PosterQuality.still(for: item), title: item.name,
                                  maxPixelSize: min(((width + shift * 2) * displayScale).rounded(.up), 2048))
                         .frame(width: width + shift * 2, height: height)
                         .scrollTransition(.interactive.threshold(.centered), axis: .horizontal) { content, phase in

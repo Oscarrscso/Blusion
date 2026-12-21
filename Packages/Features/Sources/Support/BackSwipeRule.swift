@@ -19,7 +19,7 @@ enum BackSwipeRule {
     static let flickTravel: CGFloat = 30
 
     /// Whether the swipe may start, `forward` towards the trailing edge and `vertical` down so far: more across than up or down.
-    static func mayBegin(forward: CGFloat, vertical: CGFloat, fromEdge: Bool) -> Bool {
+    static func mayBegin(forward: CGFloat, vertical: CGFloat) -> Bool {
         forward > abs(vertical)
     }
 

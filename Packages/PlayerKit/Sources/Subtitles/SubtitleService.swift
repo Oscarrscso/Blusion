@@ -14,9 +14,6 @@ public struct SubtitleOption: Sendable, Equatable, Identifiable {
     public enum FileFormat: String, Sendable, Equatable {
         case srt, vtt, ass, pgs, vobsub, unknown
 
-        /// Picture subtitles or styled ones: drawn best (or only) by an engine with `.engineSubtitles`.
-        public var prefersEngine: Bool { self == .ass || self == .pgs || self == .vobsub }
-
         public static func detect(_ url: URL, name: String? = nil) -> FileFormat {
             let candidates = [name.map { ($0 as NSString).pathExtension }, url.pathExtension,
                               URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "format" }?.value]
@@ -139,12 +136,8 @@ public final class SubtitleService: Sendable {
         return nil
     }
 
-    /// Downloads (capped at 8 MB, as styled files embed fonts) or reads a local file, and parses it.
-    public func load(_ option: SubtitleOption) async throws -> SubtitleTimeline {
-        SubtitleTimeline(cues: try SubtitleParser.parse(data: try await data(for: option)).cues)
-    }
-
-    /// The file's bytes, for the app's own drawing (text or PGS pictures).
+    /// The file's bytes, for the app's own drawing (text or PGS pictures): read from a local file, or downloaded (capped at 8 MB, as styled
+    /// files embed fonts).
     public func data(for option: SubtitleOption, maxBytes: Int = 8 * 1024 * 1024) async throws -> Data {
         if option.url.isFileURL {
             let data = try Data(contentsOf: option.url, options: .mappedIfSafe)

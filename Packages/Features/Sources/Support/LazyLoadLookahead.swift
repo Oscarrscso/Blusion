@@ -60,20 +60,4 @@ enum LazyLoadLookahead {
         let upper = min(count - 1, visible.upperBound + max(0, titles))
         return lower <= upper ? lower...upper : nil
     }
-
-    /// The indices of the titles whose rows intersect the viewport, for a grid of `count` titles in `columns` columns whose rows all have
-    /// one height. `viewportMinY` and `viewportMaxY` are in the grid's own coordinates (0 is its top edge) and `gridHeight` is its whole
-    /// height. Nil when the viewport misses the grid or a size is not positive.
-    static func visibleItems(viewportMinY: CGFloat, viewportMaxY: CGFloat, gridHeight: CGFloat, rowSpacing: CGFloat, columns: Int,
-                             count: Int) -> ClosedRange<Int>? {
-        guard count > 0, columns > 0, gridHeight > 0, viewportMaxY > viewportMinY, rowSpacing >= 0 else { return nil }
-        guard viewportMaxY > 0, viewportMinY < gridHeight else { return nil }
-        let rows = (count + columns - 1) / columns
-        // Row r spans r * pitch ..< r * pitch + (pitch - rowSpacing).
-        let pitch = (gridHeight + rowSpacing) / CGFloat(rows)
-        guard pitch > 0 else { return nil }
-        let first = min(max(Int(((viewportMinY + rowSpacing) / pitch).rounded(.down)), 0), rows - 1)
-        let last = min(max(Int((viewportMaxY / pitch).rounded(.up)) - 1, first), rows - 1)
-        return (first * columns)...min(count - 1, (last + 1) * columns - 1)
-    }
 }

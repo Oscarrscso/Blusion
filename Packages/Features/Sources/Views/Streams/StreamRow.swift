@@ -161,13 +161,7 @@ struct StreamRow: View {
     /// Keep the release name, not the badges' resolution/HDR: the file name when the addon gives one, else the name of the file it links to.
     /// The technical details use it too, to avoid repeating the description's first line when that is the headline.
     static func headline(for item: RankedStream) -> String {
-        if let filename = item.stream.behaviorHints.filename?.trimmingCharacters(in: .whitespacesAndNewlines), !filename.isEmpty {
-            return (filename as NSString).lastPathComponent
-        }
-        if case .direct(let url) = item.stream.source, !url.pathExtension.isEmpty {
-            return url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
-        }
-        return item.stream.description?.split(whereSeparator: \.isNewline).first.map(String.init) ?? item.title
+        PlaybackCandidate.releaseTitle(for: item) ?? item.title
     }
 
     /// The grey line of facts: "38.2 GB · HEVC · Atmos TrueHD". The parts the stream does not give are left out.

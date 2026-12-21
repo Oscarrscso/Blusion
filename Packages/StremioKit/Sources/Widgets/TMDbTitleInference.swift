@@ -90,15 +90,15 @@ extension TMDbDiscoverQuery {
         return all.filter { excluded in !namedGenres.contains { $0.id == excluded.id } }
     }
 
-    /// The title's words in lowercase, with apostrophes dropped first so "1980's" reads as "1980s", and punctuation splitting words.
-    private static func titleWords(_ title: String) -> [String] {
+    /// The text's words in lowercase, with apostrophes dropped first so "1980's" reads as "1980s", and punctuation splitting words.
+    static func titleWords(_ title: String) -> [String] {
         title.lowercased().filter { $0 != "'" && $0 != "\u{2019}" }
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
     }
 
     /// The first year of a decade written "1980s" or "80s", or nil for any other word. A two-digit decade from 30 on is the 1900s, and
     /// any other is the 2000s.
-    private static func decadeStart(_ word: String) -> Int? {
+    static func decadeStart(_ word: String) -> Int? {
         guard word.hasSuffix("s"), let value = Int(word.dropLast()), value % 10 == 0 else { return nil }
         switch word.count {
         case 3: return value >= 30 ? 1900 + value : 2000 + value

@@ -64,7 +64,7 @@ struct TVLineup: Sendable {
         let present = now.timeIntervalSinceReferenceDate
         let end = present + horizon
         var time = Calendar.current.startOfDay(for: min(channel.onAir ?? now, now)).timeIntervalSinceReferenceDate
-        var random = Generator(seed: Self.hash(channel.id.uuidString))
+        var random = SeededRandom(seed: Self.hash(channel.id.uuidString))
         var aired = [Int](repeating: 0, count: shows.count)
         var decks: [Int: (cycle: Int, order: [Int])] = [:]
         var turn = 0, last = -1, run = 0
@@ -111,6 +111,8 @@ struct TVLineup: Sendable {
         let episodes: [Video]
         let duration: TimeInterval
         let slot: TimeInterval
+        /// What every programme of the show asks for. Only the episode differs.
+        private let request: StreamRequest
 
         init?(_ detail: MetaDetail, now: Date) {
             var seen = Set<String>()
@@ -119,43 +121,28 @@ struct TVLineup: Sendable {
             self.detail = detail
             duration = min(4 * 3600, StreamRequest.duration(fromRuntime: detail.preview.runtime) ?? 30 * 60)
             slot = (duration / 300).rounded(.up) * 300
+            var request = StreamRequest(movie: detail.preview)
+            request.type = detail.type.isEmpty ? "series" : detail.type
+            request.seriesName = detail.name
+            self.request = request
         }
 
         func programme(_ index: Int, start: Date) -> Programme {
             let video = episodes[index]
             // The schedule supplies successors, so no episode looks up the next one in its show.
-            var request = StreamRequest(movie: detail.preview)
-            request.type = detail.type.isEmpty ? "series" : detail.type
+            var request = request
             request.id = video.id
             request.title = "\(detail.name) · \(video.title)"
             request.season = video.season
             request.episode = video.episode
-            request.seriesName = detail.name
             return Programme(start: start, slot: slot, request: request, show: detail.preview, episodeTitle: video.title,
                              duration: duration)
         }
     }
 
-    /// SplitMix64: the same numbers from the same seed on every device and launch, unlike the system generator.
-    private struct Generator {
-        var state: UInt64
-
-        init(seed: UInt64) { state = seed }
-
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var value = state
-            value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
-            return value ^ (value >> 31)
-        }
-
-        mutating func below(_ bound: Int) -> Int { Int(next() % UInt64(max(1, bound))) }
-    }
-
     private static func deck(_ count: Int, seed: UInt64) -> [Int] {
         var order = Array(0..<count)
-        var random = Generator(seed: seed)
+        var random = SeededRandom(seed: seed)
         for index in stride(from: count - 1, to: 0, by: -1) {
             order.swapAt(index, random.below(index + 1))
         }
@@ -464,4 +451,8 @@ final class BlusionTVModel {
     private func persist() {
         if let data = try? JSONEncoder().encode(channels) { defaults.set(data, forKey: Self.key) }
     }
+}
+
+extension SeededRandom {
+    fileprivate mutating func below(_ bound: Int) -> Int { Int(next() % UInt64(max(1, bound))) }
 }

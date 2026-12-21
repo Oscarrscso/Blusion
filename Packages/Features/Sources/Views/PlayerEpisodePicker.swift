@@ -50,10 +50,7 @@ struct PlayerEpisodePicker: View {
                 }
             }
         }
-        .clipShape(.rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .glassEffect(.regular.tint(.black.opacity(0.32)), in: .rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .foregroundStyle(.white)
-        .tint(.white)
+        .modifier(PlayerPanelSurface())
         .task { await model.load() }
         .onDisappear { prepareTask?.cancel() }
         .alert("Episode unavailable", isPresented: Binding(get: { playFailure != nil },
@@ -68,30 +65,13 @@ struct PlayerEpisodePicker: View {
 
     /// The panel's title, or the season menu when there is more than one season, and its close button.
     private var header: some View {
-        HStack {
+        PlayerPanelHeader(closeID: "player.episodePicker.close", onClose: onClose) {
             if !model.isLoading && model.failure == nil && model.seasons.count > 1 {
                 seasonMenu
             } else {
-                Text("Episodes")
-                    .appFont(.headline)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
+                PlayerPanelTitle(text: "Episodes")
             }
-            Spacer(minLength: 12)
-            Button { Haptics.play(.playerControls); onClose() } label: {
-                Image(systemName: "xmark").frame(width: 32, height: 32)
-            }
-            .buttonStyle(.hoverGlass)
-            .buttonBorderShape(metrics.includesCircularButtons ? .roundedRectangle(radius: 22 * metrics.circularButtonScale(for: .playerControls)) : .circle)
-            #if !targetEnvironment(macCatalyst)
-            .keyboardShortcut(.escape, modifiers: [])
-            #endif
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("player.episodePicker.close")
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
     }
 
     @ViewBuilder

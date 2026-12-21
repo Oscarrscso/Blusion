@@ -8,14 +8,6 @@ public enum VideoFit: String, Sendable, Equatable, Hashable, Codable, CaseIterab
     case fill
     /// Fills the screen, distorting the picture.
     case stretch
-
-    public var label: String {
-        switch self {
-        case .fit: "Fit"
-        case .fill: "Fill"
-        case .stretch: "Stretch"
-        }
-    }
 }
 
 /// A display aspect ratio that replaces the one the file states: for a file whose shape is wrong (an anamorphic DVD shown squeezed,
@@ -39,8 +31,6 @@ public enum AspectOverride: String, Sendable, Equatable, Hashable, Codable, Case
     case ratio255 = "2.55:1"
     case ratio276 = "2.76:1"
     case ratio36x10 = "36:10"
-
-    public var label: String { self == .source ? "Original" : rawValue }
 
     /// Width over height; nil keeps the file's own.
     public var ratio: Double? { self == .source ? nil : PictureRatio.parse(rawValue) }

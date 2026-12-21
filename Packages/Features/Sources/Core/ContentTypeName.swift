@@ -1,6 +1,6 @@
 import Foundation
 
-/// Display names and tab order for content types (`movie`, `series`, `tv`...). Matching ignores case and surrounding spaces.
+/// Display names for content types (`movie`, `series`, `tv`...). Matching ignores case and surrounding spaces.
 enum ContentTypeName {
     /// "Movies", "Series", "Live TV", "Channels", "Anime", "Other"; unknown types are capitalised with "." "_" "-" turned into spaces
     /// ("anime.series" -> "Anime Series").
@@ -23,18 +23,6 @@ enum ContentTypeName {
         case "anime": return "Anime"
         case "tv", "channel": return "Channel"
         default: return capitalised(type) ?? "Title"
-        }
-    }
-
-    /// movie 0, series 1, anime 2, tv 3, channel 4, everything else 5: the order tabs and sections appear in.
-    static func sortRank(_ type: String) -> Int {
-        switch key(type) {
-        case "movie": return 0
-        case "series": return 1
-        case "anime": return 2
-        case "tv": return 3
-        case "channel": return 4
-        default: return 5
         }
     }
 

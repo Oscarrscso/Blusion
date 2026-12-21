@@ -116,7 +116,6 @@ extension SearchViewModel {
         guard !Task.isCancelled else { return }
         let term = self.term
         guard !term.isEmpty else { stopWork(); reset(); return }
-        submittedTerm = term
         recentQueries = Self.recording(term, into: recentQueries)
         history.save(recentQueries)
         // Submitting while the same debounced search is already running must not restart expensive on-device inference.
@@ -163,7 +162,6 @@ extension SearchViewModel {
         discovery = nil
         editedPlan = nil
         isDiscovery = false
-        submittedTerm = nil
         phase = .idle
         aiPhase = .idle
         aiIssue = nil
@@ -211,7 +209,6 @@ extension SearchViewModel {
             guard !Task.isCancelled, let self, self.aiRequestID == requestID, self.term == term else { return }
             self.stale.remove(.described)
             self.describedItems = items
-            self.remember(items, [])
             self.aiStage = .complete
             self.aiPhase = .done
         }
@@ -273,7 +270,6 @@ extension SearchViewModel {
             self.aliases = hits.originalNames
             self.votes = hits.votes
             self.tmdbPeople = hits.people
-            self.remember(hits.titles, hits.people)
         }
         tmdbTask = task
         return task
@@ -303,7 +299,6 @@ extension SearchViewModel {
                 case .success(let items):
                     if stale.remove(.addons) != nil { sections = [] }
                     insert(Section(addon: response.addon, items: items), order: order)
-                    remember(items, [])
                 case .failure(let error):
                     failures.append(Failure(addon: response.addon, error: error))
                 }
@@ -317,19 +312,6 @@ extension SearchViewModel {
         }
         guard !Task.isCancelled else { return }
         phase = .done
-    }
-
-    /// Keeps what was found for the suggestions of later words: the newest first, each once, a bounded number.
-    private func remember(_ titles: [MetaPreview], _ people: [TMDbTitlePerson]) {
-        let fresh = titles.filter { !SearchResults.isExcludedAddonItem($0) }
-        if !fresh.isEmpty {
-            let identities = Set(fresh.map(\.identity))
-            knownTitles = Array((fresh + knownTitles.filter { !identities.contains($0.identity) }).prefix(240))
-        }
-        if !people.isEmpty {
-            let ids = Set(people.map(\.id))
-            knownPeople = Array((people + knownPeople.filter { !ids.contains($0.id) }).prefix(60))
-        }
     }
 
     /// Reads the recents again, for when a title was opened from Search and its name was recorded (see `recording(_:into:)`).

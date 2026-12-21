@@ -428,7 +428,7 @@ struct ReviewWebView: UIViewRepresentable {
     static func configuredWebView(site: ReviewSite, url: URL, item: MetaPreview, background: AppearancePreferences.RGB,
                                   handler: WKScriptMessageHandler) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.userContentController.addUserScript(WKUserScript(source: ReviewPageRules.script(for: site, item: item, background: background),
+        configuration.userContentController.addUserScript(WKUserScript(source: ReviewPageRules.script(for: site, item: item),
                                                                        injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if let dark = ReviewPageRules.darkModeScript(for: site, background: background) {
             configuration.userContentController.addUserScript(WKUserScript(source: dark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -476,7 +476,7 @@ struct ReviewWebView: UIViewRepresentable {
             preloaded.relay.target = coordinator
             if preloaded.relay.hasPainted {
                 coordinator.isReady = true
-                DispatchQueue.main.async { coordinator.openWhenDrawn(view, tapped: coordinator.tappedAt ?? Date()) }
+                DispatchQueue.main.async { coordinator.openWhenDrawn(view) }
             } else if preloaded.page.failed {
                 // The load ahead failed: the page loads again now, as it would have without it.
                 coordinator.isReady = true
@@ -552,7 +552,7 @@ struct ReviewWebView: UIViewRepresentable {
 
         /// A page loaded ahead, ready before the tap: the panel opens once the page has drawn two frames in its new place, so it never
         /// opens on a blank frame. A quarter of a second does instead, should frames not be drawn.
-        func openWhenDrawn(_ view: WKWebView, tapped: Date) {
+        func openWhenDrawn(_ view: WKWebView) {
             var opened = false
             let open = { [weak self] in
                 guard !opened, let self else { return }

@@ -72,13 +72,9 @@ struct ReviewSummaryPipeline: ReviewSummarizing {
         }
     }
 
-    func consensus(of reviews: [String]) async -> ReviewConsensus? {
-        await consensus(of: reviews, progress: { _, _ in })
-    }
-
     /// Inspect all of every review locally, selecting opinion-bearing excerpts from across its length. This reduces
     /// on-device generations without limiting review count or silently throwing away later reviews.
-    func consensus(of reviews: [String], progress: @escaping @Sendable (Int, Int) -> Void) async -> ReviewConsensus? {
+    func consensus(of reviews: [String]) async -> ReviewConsensus? {
         guard !reviews.isEmpty else { return nil }
         do {
             let deadline = ContinuousClock.now.advanced(by: Self.maximumAnalysisDuration)
@@ -96,9 +92,6 @@ struct ReviewSummaryPipeline: ReviewSummarizing {
                         pending.removeAll(keepingCapacity: true)
                     }
                     pending.append(source)
-                }
-                if (review + 1) % 5 == 0 || review + 1 == reviews.count {
-                    progress(review + 1, reviews.count)
                 }
             }
             guard ContinuousClock.now < deadline else { return nil }
@@ -474,20 +467,6 @@ struct ReviewSummaryPipeline: ReviewSummarizing {
 
     private static func fits(_ sources: [String], merging: Bool) -> Bool {
         sources.count <= sourcesPerBatch && prompt(for: sources, merging: merging).utf8.count <= inputByteBudget
-    }
-
-    private static func batches(_ themes: [Theme]) -> [[Theme]] {
-        var batches: [[Theme]] = []
-        var pending: [Theme] = []
-        for theme in themes {
-            if !pending.isEmpty, !fits(pending.map { $0.source.text } + [theme.source.text], merging: true) {
-                batches.append(pending)
-                pending = []
-            }
-            pending.append(theme)
-        }
-        if !pending.isEmpty { batches.append(pending) }
-        return batches
     }
 
     private static func ranked(_ themes: [Theme]) -> [Theme] {

@@ -54,9 +54,8 @@ final class LibraryViewModel {
     /// True when at least one section has a title to show under the current filter.
     var hasMatches: Bool { !(saved.isEmpty && watched.isEmpty) }
 
-    /// The genres and year span of everything in the Library, for the filter's pickers.
+    /// The genres of everything in the Library, for the filter's picker.
     var availableGenres: [String] { LibraryFiltering.genres(in: savedEntries + watchedEntries) }
-    var availableYears: ClosedRange<Int>? { LibraryFiltering.yearRange(in: savedEntries + watchedEntries) }
 
     /// An empty library can recover from a missed Trakt import without signing in again.
     func refresh(now: Date = Date()) async {
@@ -128,24 +127,11 @@ final class LibraryViewModel {
 
     private static func itemIsQueued(_ item: WatchProgress) -> Bool { item.isQueuedForContinue == true }
 
-    func markWatched(_ item: WatchProgress) async {
-        var updated = item
-        updated.isWatched = true
-        updated.updatedAt = Date()
-        await services.progress.save(updated)
-        await load()
-    }
-
     /// Clears the watched mark from every watched record of the card's title as it is now, so an episode watched since the
     /// card was drawn is cleared too. In-progress records of the title are left alone.
     func markUnwatched(_ card: WatchedCard) async {
         let current = await services.progress.all().filter { $0.isWatched && WatchedCards.titleKey(of: $0) == card.id }
         await services.progress.remove(current.map(\.id))
-        await load()
-    }
-
-    func removeSaved(_ item: LibraryItem) async {
-        await services.library.remove(item.id)
         await load()
     }
 

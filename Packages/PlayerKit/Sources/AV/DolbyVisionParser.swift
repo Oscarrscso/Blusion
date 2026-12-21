@@ -5,9 +5,7 @@ import Foundation
 public struct DolbyVisionConfiguration: Equatable, Sendable {
     public let profile: Int
     public let level: Int
-    public let hasRPU: Bool
     public let hasEnhancementLayer: Bool
-    public let hasBaseLayer: Bool
     public let compatibilityID: Int
 
     /// Atoms always contain a 24-byte DOVIDecoderConfigurationRecord. Never read past truncated data.
@@ -18,13 +16,11 @@ public struct DolbyVisionConfiguration: Equatable, Sendable {
         let profile = Int(bytes[2] >> 1)
         let level = Int((bytes[2] & 1) << 5 | bytes[3] >> 3)
         guard [5, 7, 8].contains(profile), level > 0 else { return nil }
-        let hasBaseLayer = bytes[3] & 1 != 0
-        guard hasBaseLayer else { return nil }
+        // Without a base layer there is no picture to play.
+        guard bytes[3] & 1 != 0 else { return nil }
         self.profile = profile
         self.level = level
-        self.hasRPU = bytes[3] & 4 != 0
         self.hasEnhancementLayer = bytes[3] & 2 != 0
-        self.hasBaseLayer = hasBaseLayer
         self.compatibilityID = Int(bytes[4] >> 4)
     }
 
@@ -34,15 +30,6 @@ public struct DolbyVisionConfiguration: Equatable, Sendable {
             if let payload = atomPayloads[key], let configuration = Self(record: payload) { return configuration }
         }
         return nil
-    }
-
-    public var baseLayer: String? {
-        switch profile {
-        case 7: "HDR10"
-        case 8 where compatibilityID == 1: "HDR10"
-        case 8 where compatibilityID == 4: "HLG"
-        default: nil
-        }
     }
 
     public var label: String {
@@ -69,80 +56,5 @@ public struct DolbyVisionConfiguration: Equatable, Sendable {
             default: "Profile 8 compatibility is not identified as HDR10 or HLG by this record."
             }
         }
-    }
-}
-
-/// Reads already-demuxed HEVC Annex B NAL units (not MKV/MP4 containers).
-/// In Profile 7, type 62 contains RPU metadata and type 63 wraps the enhancement layer.
-/// Removing these NALs leaves the HDR10-compatible base-layer bitstream. It does not remux
-/// containers or reconstruct the full Dolby Vision enhancement (MEL/FEL).
-public enum DolbyVisionHEVCParser {
-    public struct Inspection: Equatable, Sendable {
-        public let nalCount: Int
-        public let rpuCount: Int
-        public let enhancementCount: Int
-        public var hasRPU: Bool { rpuCount > 0 }
-        public var hasEnhancementLayer: Bool { enhancementCount > 0 }
-    }
-
-    /// A NAL requires a two-byte HEVC header; zero-length/malformed NALs are rejected.
-    private struct Unit {
-        let start: Int
-        let header: Int
-        let end: Int
-        let type: UInt8
-    }
-
-    private static func startCodeLength(_ bytes: [UInt8], at index: Int) -> Int? {
-        guard index + 2 < bytes.count, bytes[index] == 0, bytes[index + 1] == 0 else { return nil }
-        if bytes[index + 2] == 1 { return 3 }
-        if index + 3 < bytes.count && bytes[index + 2] == 0 && bytes[index + 3] == 1 { return 4 }
-        return nil
-    }
-
-    private static func units(_ bytes: [UInt8]) -> [Unit]? {
-        guard !bytes.isEmpty else { return nil }
-        var result: [Unit] = []
-        var start: Int?
-        var header = 0
-        var i = 0
-        while i < bytes.count {
-            guard let length = startCodeLength(bytes, at: i) else { i += 1; continue }
-            if let start {
-                guard i - header >= 2 else { return nil }
-                let first = bytes[header]
-                guard first & 0x80 == 0, bytes[header + 1] & 0x07 != 0 else { return nil }
-                result.append(Unit(start: start, header: header, end: i, type: (first >> 1) & 0x3F))
-            } else if bytes[..<i].contains(where: { $0 != 0 }) {
-                return nil
-            }
-            start = i
-            header = i + length
-            i += length
-        }
-        guard let start, bytes.count - header >= 2 else { return nil }
-        let first = bytes[header]
-        guard first & 0x80 == 0, bytes[header + 1] & 0x07 != 0 else { return nil }
-        result.append(Unit(start: start, header: header, end: bytes.count, type: (first >> 1) & 0x3F))
-        return result
-    }
-
-    public static func inspect(annexB: Data) -> Inspection? {
-        guard let units = units(Array(annexB)) else { return nil }
-        return Inspection(nalCount: units.count, rpuCount: units.filter { $0.type == 62 }.count,
-                          enhancementCount: units.filter { $0.type == 63 }.count)
-    }
-
-    /// Only Profile 7 has a guaranteed HDR10 base layer; don't strip RPU from Profile 5.
-    /// The returned bytes are still raw HEVC Annex B, not a playable video file.
-    public static func hdr10BaseLayer(annexB: Data, configuration: DolbyVisionConfiguration) -> Data? {
-        guard configuration.profile == 7, configuration.hasBaseLayer else { return nil }
-        let bytes = Array(annexB)
-        guard let units = units(bytes), !units.isEmpty else { return nil }
-        var stripped = Data()
-        for unit in units where unit.type != 62 && unit.type != 63 {
-            stripped.append(contentsOf: bytes[unit.start..<unit.end])
-        }
-        return stripped.isEmpty ? nil : stripped
     }
 }

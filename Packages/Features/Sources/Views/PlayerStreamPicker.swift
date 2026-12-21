@@ -13,7 +13,7 @@ struct PlayerStreamPicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            PlayerPanelHeader(closeID: "player.streamPicker.close", onClose: onClose) { PlayerPanelTitle(text: "Streams") }
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
@@ -40,35 +40,9 @@ struct PlayerStreamPicker: View {
                 }
             }
         }
-        .clipShape(.rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .glassEffect(.regular.tint(.black.opacity(0.32)), in: .rect(cornerRadius: 24 * metrics.cornerScale(for: .playerControls)))
-        .foregroundStyle(.white)
-        .tint(.white)
+        .modifier(PlayerPanelSurface())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("player.streamPicker")
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Streams")
-                .appFont(.headline)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 12)
-            Button { Haptics.play(.playerControls); onClose() } label: {
-                Image(systemName: "xmark").frame(width: 32, height: 32)
-            }
-            .buttonStyle(.hoverGlass)
-            .buttonBorderShape(metrics.includesCircularButtons ? .roundedRectangle(radius: 22 * metrics.circularButtonScale(for: .playerControls)) : .circle)
-            #if !targetEnvironment(macCatalyst)
-            .keyboardShortcut(.escape, modifiers: [])
-            #endif
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("player.streamPicker.close")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
     }
 
     private func row(_ candidate: PlaybackCandidate, offset: Int) -> some View {

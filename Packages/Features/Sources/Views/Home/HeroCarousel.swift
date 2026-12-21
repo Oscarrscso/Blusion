@@ -78,7 +78,7 @@ struct HeroCarousel: View {
     #endif
 
     /// Keep the neighbouring pictures ready for a swipe, while pages farther away release theirs.
-    static func loadWindow(isLandscape: Bool) -> Int { 1 }
+    static let loadWindow = 1
     static let backdropAnimation = Animation.easeInOut(duration: 1.2)
 
     /// True on a Mac build. The spotlight keeps its landscape form in every window shape there, rather than following the window's aspect.
@@ -300,7 +300,7 @@ private struct HeroPage: View {
     let item: MetaPreview
     /// The picture's height in portrait: the page less the caption band under it, so a pull stretches the picture too.
     let artworkHeight: CGFloat
-    /// Pages between this one and the one on screen. Only pages inside `HeroCarousel.loadWindow(isLandscape:)` load their picture.
+    /// Pages between this one and the one on screen. Only pages inside `HeroCarousel.loadWindow` load their picture.
     let distance: Int
     @Binding var backdrop: UIImage?
     @Environment(\.appAppearance) private var appearance
@@ -342,7 +342,7 @@ private struct HeroPage: View {
 
     private var isInWindow: Bool { sectionIsVisible && distance == 0 }
     /// Keep the selected page and its neighbours ready, even while the showcase is scrolled offscreen.
-    private var keepsPicture: Bool { distance <= HeroCarousel.loadWindow(isLandscape: isLandscape) }
+    private var keepsPicture: Bool { distance <= HeroCarousel.loadWindow }
     /// The nearest two pages jump the queue; the next one waits behind them.
     private var loadPriority: TaskPriority { distance <= 1 ? .high : .medium }
 

@@ -35,11 +35,6 @@ public struct OMDbRatings: Sendable {
         public init() {}
     }
 
-    /// IMDb scores of one season's episodes, by episode number.
-    public func episodeRatings(imdbID: String, season: Int) async throws -> [Int: Double] {
-        try await seasonRatings(imdbID: imdbID, season: season).scores
-    }
-
     /// One request for the whole season, including identities for episodes OMDb has no rating for.
     public func seasonRatings(imdbID: String, season: Int) async throws -> SeasonRatings {
         guard LetterboxdRatings.isIMDbID(imdbID), season >= 0, !apiKey.isEmpty else { return SeasonRatings() }
@@ -55,11 +50,7 @@ public struct OMDbRatings: Sendable {
         return answer
     }
 
-    /// `Episodes` of a season answer, as episode number to score. Episodes without a score (`"N/A"`) are left out.
-    public static func parseSeason(_ data: Data) throws -> [Int: Double] {
-        try parseSeasonRatings(data).scores
-    }
-
+    /// `Episodes` of a season answer, by episode number. An episode without a score (`"N/A"`) has no entry in `scores`.
     public static func parseSeasonRatings(_ data: Data) throws -> SeasonRatings {
         let response: SeasonResponse
         do { response = try JSONDecoder().decode(SeasonResponse.self, from: data) } catch { throw AddonError.invalidJSON }

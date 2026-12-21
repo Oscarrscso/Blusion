@@ -10,10 +10,6 @@ import UIKit
 /// the subtitle overlay (AetherEngine publishes subtitle cues; the host draws them). Everything it reports goes out as `AetherEvent`s.
 @MainActor
 public final class AetherSession {
-    /// The optional parts of AetherEngine this build compiled (package traits in Package.swift).
-    public static var composesFEL: Bool { AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn }
-    public static var rendersObjectAudio: Bool { AetherEngine.OptionalComponent.trueHDObjectAudio.isBuiltIn }
-
     let engine: AetherEngine
     let host = AetherHostView()
     public let events: AsyncStream<AetherEvent>
@@ -254,14 +250,6 @@ public final class AetherSession {
     public func selectSubtitle(id: Int?) {
         pendingSubtitle = id.map(SubtitlePick.track) ?? .off
         if let id { engine.selectSubtitleTrack(index: id) } else { engine.clearSubtitle() }
-        publishTracks()
-    }
-
-    /// Adds a subtitle file (downloaded by the engine with these headers) and selects it.
-    public func addSubtitle(url: URL, title: String, language: String?, headers: [String: String]) {
-        let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url, name: title, language: language,
-                                                                          httpHeaders: headers.isEmpty ? nil : headers))
-        engine.selectSubtitleTrack(index: track.id)
         publishTracks()
     }
 

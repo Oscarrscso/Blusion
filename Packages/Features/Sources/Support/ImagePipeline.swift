@@ -175,7 +175,7 @@ actor ImagePipeline {
                 try await acquireDownloadSlot(id: slot, priority: priority, order: order)
                 defer { releaseDownloadSlot() }
                 try Task.checkCancellation()
-                let fetched = try await Self.fetch(url, maxPixelSize: size, session: session, files: files)
+                let fetched = try await Self.fetch(url, maxPixelSize: size, session: session)
                 if fetched.isDue { await refreshIfDue(url) }
                 return fetched.image
             }
@@ -289,8 +289,7 @@ actor ImagePipeline {
 
     /// Runs off the actor, so a slow download or decode never blocks requests for other images. `isDue` is true when the picture came
     /// from the disk cache and has been there long enough to be checked for a newer copy.
-    private nonisolated static func fetch(_ url: URL, maxPixelSize: CGFloat?, session: URLSession,
-                                          files: URLCache) async throws -> (image: UIImage, isDue: Bool) {
+    private nonisolated static func fetch(_ url: URL, maxPixelSize: CGFloat?, session: URLSession) async throws -> (image: UIImage, isDue: Bool) {
         // A file on this device (a download's cached artwork) is read as it is: it is never stale and never checked for a newer copy.
         if url.isFileURL {
             let data = try Data(contentsOf: url)

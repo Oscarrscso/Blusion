@@ -62,7 +62,7 @@ public enum AutoStreamRanking {
         // An implausibly small disc copy should not profit from a REMUX label.
         let implausibleRemux = quality.isRemux && (bitrate.map { $0 < ((resolution ?? 0) >= 2160 ? 15 : 8) } ?? false)
         let remuxCounts = quality.isRemux && !quality.hasConflictingSource
-        let cached = StreamAvailability.isCached(item.stream)
+        let cached = item.cacheStatus == .cached
         let seederPoints: Double = {
             guard !cached, let seeds = quality.seeders else { return 0 }
             return seeds == 0 ? -35 : min(5, log2(Double(max(1, seeds))))
@@ -102,7 +102,7 @@ public enum AutoStreamRanking {
             Contribution(fact: "continuity", detail: continues ? "same addon" : nil, points: continues ? preferenceBonus : 0),
         ]
         return Assessment(item: item, qualityScore: contributions.reduce(0) { $0 + $1.points }, bitrateMbps: bitrate, seeders: quality.seeders,
-                          isRemux: quality.isRemux, needsDownload: StreamAvailability.cacheStatus(for: item.stream) == .uncached,
+                          isRemux: quality.isRemux, needsDownload: item.cacheStatus == .uncached,
                           contributions: contributions)
     }
 

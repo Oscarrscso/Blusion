@@ -62,7 +62,7 @@ final class TraktAccountViewModel {
         if isSignedIn, errorMessage == nil { await importFromTrakt() }
     }
 
-    func authenticationFailed(_ error: Error) {
+    func authenticationFailed() {
         cancelSignIn()
         errorMessage = "Couldn’t open Trakt sign-in. Try again."
     }
@@ -99,15 +99,6 @@ final class TraktAccountViewModel {
 
     /// Forces a full sync that also sends the saved titles and watched marks here that Trakt does not have yet. What Trakt removed is
     /// removed here too, as in an import.
-    func sendToTrakt() async {
-        guard canSync() else { return }
-        await perform {
-            let summary = try await self.services.traktSync.sync(force: true, sendingLocalOnly: true)
-            self.message = GhostMode.isOn ? "Paused by Ghost Mode" : Self.syncMessage(summary)
-        }
-    }
-
-    /// Forces a full sync that sends local items to Trakt and reads Trakt back, in one pass.
     func sync() async {
         guard canSync() else { return }
         await perform {

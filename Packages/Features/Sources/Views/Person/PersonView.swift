@@ -289,7 +289,6 @@ private struct KnownForCard: View {
 private struct CreditRow: View {
     let credit: TMDbPersonCredit
     let isUnreleased: Bool
-    @Environment(\.layoutMetrics) private var metrics
 
     var body: some View {
         NavigationLink(value: credit.titleDestination) {

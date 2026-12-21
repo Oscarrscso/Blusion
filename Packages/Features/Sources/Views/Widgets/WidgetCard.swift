@@ -20,6 +20,16 @@ struct WidgetCard: View {
     /// The posters the card shows, read when the card first appears.
     @State private var items: [MetaPreview] = []
 
+    private func cardButton(_ symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: Self.trashSize * 0.39, weight: .semibold))
+                .frame(width: Self.trashSize, height: Self.trashSize)
+        }
+        .buttonStyle(.hoverGlass)
+        .buttonBorderShape(metrics.roundButtonBorder(for: .actionButtons))
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             collage
@@ -41,26 +51,14 @@ struct WidgetCard: View {
             // Duplicate sits before Delete, the same size, so the card's two buttons read as one pair.
             HStack(spacing: 8) {
                 if let onDuplicate {
-                    Button(action: onDuplicate) {
-                        Image(systemName: "plus.square.on.square")
-                            .font(.system(size: Self.trashSize * 0.39, weight: .semibold))
-                            .frame(width: Self.trashSize, height: Self.trashSize)
-                    }
-                    .buttonStyle(.hoverGlass)
-                    .buttonBorderShape(metrics.includesCircularButtons ? .roundedRectangle(radius: 22 * metrics.circularButtonScale(for: .actionButtons)) : .circle)
-                    .accessibilityLabel("Duplicate \(widget.title)")
-                    .accessibilityIdentifier("widgets.menu.duplicate.\(widget.id)")
+                    cardButton("plus.square.on.square", action: onDuplicate)
+                        .accessibilityLabel("Duplicate \(widget.title)")
+                        .accessibilityIdentifier("widgets.menu.duplicate.\(widget.id)")
                 }
                 if let onDelete {
-                    Button(role: .destructive, action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.system(size: Self.trashSize * 0.39, weight: .semibold))
-                            .frame(width: Self.trashSize, height: Self.trashSize)
-                    }
-                    .buttonStyle(.hoverGlass)
-                    .buttonBorderShape(metrics.includesCircularButtons ? .roundedRectangle(radius: 22 * metrics.circularButtonScale(for: .actionButtons)) : .circle)
-                    .accessibilityLabel("Delete \(widget.title)")
-                    .accessibilityIdentifier("widgets.menu.delete.\(widget.id)")
+                    cardButton("trash", role: .destructive, action: onDelete)
+                        .accessibilityLabel("Delete \(widget.title)")
+                        .accessibilityIdentifier("widgets.menu.delete.\(widget.id)")
                 }
             }
             .padding(12)

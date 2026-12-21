@@ -24,7 +24,6 @@ final class PlayerViewModel {
         case embedded(String)
     }
 
-    static let controlsHideDelay: TimeInterval = 3
     static let maximumSubtitleOffset: TimeInterval = 60
     static let maximumAudioDelay: TimeInterval = 10
     /// How often a playing session refreshes its snapshot: often enough that a kill loses seconds, rare enough that the file is
@@ -198,12 +197,6 @@ final class PlayerViewModel {
         await task.value
     }
 
-    /// True once a prepared player has a stream ready to play (or has nothing to play: every stream failed).
-    var isPrepared: Bool {
-        guard preparation != nil, let phase = coordinator?.phase else { return false }
-        return phase == .playing || phase == .exhausted
-    }
-
     var preparationProgress: PlaybackPreparation? {
         guard !isClosed else { return nil }
         return coordinator?.preparationProgress ?? PlaybackPreparation(stage: .loadingMedia)
@@ -310,21 +303,10 @@ final class PlayerViewModel {
         }
     }
 
-    /// True once a session exists and has not been closed: the app-level holder keeps such a session alive across its screen's
-    /// appearances and disappearances (including backgrounding), and hands it back to a screen that reopens the same plan.
-    var isSessionLive: Bool { lifecycle == .held || lifecycle == .live }
-
     // MARK: Playback state (read-through)
 
     var state: PlaybackState { coordinator?.state ?? PlaybackState() }
-    var title: String { coordinator?.current?.title ?? plan.request.title }
     var isPlaying: Bool { state.isPlaying }
-    var isBuffering: Bool {
-        switch state.status {
-        case .loading, .buffering: return true
-        default: return coordinator?.phase == .starting
-        }
-    }
     /// A requested playback that is waiting on the engine, including a reconnect or an engine that briefly reports ready/paused.
     /// Pausing explicitly clears the requested-playback flag, so an intentional pause never shows a spinner.
     var isStalled: Bool {
@@ -335,8 +317,6 @@ final class PlayerViewModel {
         default: return false
         }
     }
-    /// The stall spinner stands alone while the controls are hidden; with them showing it takes the play button's place.
-    var showsBufferingIndicator: Bool { isStalled && !controlsVisible }
     /// Pause means cancel the current play request, even if the engine is still buffering or ready.
     var wantsPlayback: Bool { coordinator?.isPlaybackRequested == true }
     var position: TimeInterval { isScrubbing ? scrubFraction * (state.duration ?? 0) : state.position }
@@ -345,7 +325,6 @@ final class PlayerViewModel {
     var positionText: String { PlayerTime.format(position) }
     var remainingText: String { state.duration.map { "-" + PlayerTime.format(max(0, $0 - position)) } ?? "" }
     var notice: String? { coordinator?.notice }
-    var hasNextStream: Bool { (coordinator?.candidateIndex ?? 0) + 1 < plan.candidates.count }
     var currentStreamIndex: Int { coordinator?.candidateIndex ?? 0 }
     /// The stream playing now, as its addon listed it (the options panel's Info).
     var currentCandidate: PlaybackCandidate? { coordinator?.current }
@@ -474,15 +453,5 @@ final class PlayerViewModel {
         let index = coordinator?.candidateIndex ?? 0
         guard plan.candidates.indices.contains(index) else { return nil }
         return plan.candidates[index].bingeContext
-    }
-}
-
-/// The player as the snapshot store sees it: it takes a saved session over on restore, and reports where it is while it plays.
-extension PlayerViewModel: PlaybackSnapshotResuming, PlaybackSnapshotRecording {}
-
-extension PlaybackRoute {
-    var isNative: Bool {
-        if case .native = self { return true }
-        return false
     }
 }

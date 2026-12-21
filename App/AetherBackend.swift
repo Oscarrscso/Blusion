@@ -13,10 +13,6 @@ import StremioKit
 /// libraries through Catalyst slices made from their macOS ones, see scripts/aether-catalyst-slices.py).
 @MainActor
 public final class AetherBackend: FallbackBackend {
-    /// Whether this build carries the optional parts, for the settings screen.
-    public static var composesFEL: Bool { AetherSession.composesFEL }
-    public static var rendersObjectAudio: Bool { AetherSession.rendersObjectAudio }
-
     /// Starts fetching a stream AetherEngine is about to play, so its load starts on the bytes (see `AetherPrewarm`).
     public static func prewarm(url: URL, headers: [String: String]) {
         AetherPrewarm.start(url: url, headers: headers)
@@ -176,7 +172,7 @@ public final class AetherBackend: FallbackBackend {
         let named = track.name.isEmpty ? nil : track.name
         let details = [track.isForced && named?.localizedCaseInsensitiveContains("forced") != true ? "Forced" : nil,
                        track.isHearingImpaired && named?.range(of: #"\b(sdh|cc)\b"#, options: [.regularExpression, .caseInsensitive]) == nil ? "SDH" : nil,
-                       subtitleLabel(track.codec)]
+                       MediaTrack.subtitleFormat(track.codec)]
         return MediaTrack(id: "s\(track.id)", title: title(track, details: details), language: track.language, isDefault: track.isDefault,
                           isForced: track.isForced, isHearingImpaired: track.isHearingImpaired, codec: track.codec, isExternal: track.isExternal)
     }
@@ -206,28 +202,7 @@ public final class AetherBackend: FallbackBackend {
         if track.isDTSX { name = (name ?? "") + ":X" }
         guard let name else { return nil }
         guard track.channels > 0 else { return name }
-        let layout = switch track.channels {
-        case 1: "mono"
-        case 2: "stereo"
-        case 6: "5.1"
-        case 7: "6.1"
-        case 8: "7.1"
-        default: "\(track.channels) ch"
-        }
-        return "\(name) \(layout)"
-    }
-
-    static func subtitleLabel(_ codec: String) -> String? {
-        switch codec {
-        case "ass", "ssa": "ASS"
-        case "hdmv_pgs_subtitle": "PGS"
-        case "dvd_subtitle": "VobSub"
-        case "dvb_subtitle": "DVB"
-        case "subrip", "srt": "SRT"
-        case "webvtt": "WebVTT"
-        case "mov_text": "Text"
-        default: nil
-        }
+        return "\(name) \(MediaTrack.channelLayout(track.channels))"
     }
 }
 

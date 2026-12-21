@@ -31,13 +31,8 @@ final class PlayColourStore {
         }
     }
 
-    /// The button's colour for a title, or nil when its poster has not been read yet or has no vivid colour. It reads memory only, so it
-    /// is cheap to ask on every draw; the page asks once, when it opens.
-    func colour(for identity: String) -> Color? {
-        Self.colour(hex: entries[identity])
-    }
-
-    /// The saved "rrggbb" for a title, "" for the plain button, or nil when it has not been decided.
+    /// The saved "rrggbb" for a title, "" for the plain button, or nil when it has not been decided. It reads memory only; the page asks
+    /// once, when it opens.
     func hex(for identity: String) -> String? {
         entries[identity]
     }

@@ -45,7 +45,6 @@ func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 /// the listener's own saved looks (with Copy and Paste, to move a look to another device), and Reset. Every choice is saved as it is made
 /// and the whole app follows at once (see `AppearancePreferences`).
 struct AppearanceSettingsPage: View {
-    let model: SettingsViewModel
     @AppStorage(AppearancePreferences.defaultsKey) private var appearance = AppearancePreferences()
     @AppStorage(AppearanceLooks.defaultsKey) private var looks = AppearanceLooks()
     @State private var confirmsReset = false

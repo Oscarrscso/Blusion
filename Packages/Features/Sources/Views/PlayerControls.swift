@@ -107,9 +107,7 @@ struct PlayerControls: View {
                 onClose()
             } label: {
                 Image(systemName: "xmark").font(Theme.Typography.largeStrong).frame(width: 44, height: 44)
-                    .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                    .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                    .pointerInteraction(cornerRadius: 22 * metrics.circularButtonScale(for: .playerControls))
+                    .playerControlSurface(radius: 22, scale: metrics.circularButtonScale(for: .playerControls))
             }
             #if !targetEnvironment(macCatalyst)
             .keyboardShortcut(.escape, modifiers: [])
@@ -184,9 +182,7 @@ struct PlayerControls: View {
         } label: {
             Image(systemName: Self.zoomSymbol(model.zoomMode)).font(Theme.Typography.largeStrong).frame(width: 44, height: 44)
                 .contentTransition(.symbolEffect(.replace))
-                .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                .pointerInteraction(cornerRadius: 22 * metrics.circularButtonScale(for: .playerControls))
+                .playerControlSurface(radius: 22, scale: metrics.circularButtonScale(for: .playerControls))
         }
         .help("Zoom Mode: \(model.zoomMode.label)")
         .accessibilityLabel("Zoom Mode")
@@ -235,9 +231,7 @@ struct PlayerControls: View {
             HStack(spacing: 36) {
                 Button { Haptics.play(.playerControls); Task { await model.skipBack() } } label: {
                     Image(systemName: "gobackward.\(Int(model.skipBackSeconds))").font(.title2.weight(.medium)).frame(width: 58, height: 58)
-                        .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                        .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                        .pointerInteraction(cornerRadius: 29 * metrics.circularButtonScale(for: .playerControls))
+                        .playerControlSurface(radius: 29, scale: metrics.circularButtonScale(for: .playerControls))
                 }
                 #if !targetEnvironment(macCatalyst)
                 .keyboardShortcut(.leftArrow, modifiers: [])
@@ -256,9 +250,7 @@ struct PlayerControls: View {
                         }
                     }
                     .animation(Theme.Motion.fade, value: isStalled)
-                    .frame(width: 80, height: 80).buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                    .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                    .pointerInteraction(cornerRadius: 40 * metrics.circularButtonScale(for: .playerControls))
+                    .frame(width: 80, height: 80).playerControlSurface(radius: 40, scale: metrics.circularButtonScale(for: .playerControls))
                 }
                 #if !targetEnvironment(macCatalyst)
                 .keyboardShortcut(" ", modifiers: [])
@@ -269,9 +261,7 @@ struct PlayerControls: View {
                 .accessibilityIdentifier("player.playPause")
                 Button { Haptics.play(.playerControls); Task { await model.skipForward() } } label: {
                     Image(systemName: "goforward.\(Int(model.skipForwardSeconds))").font(.title2.weight(.medium)).frame(width: 58, height: 58)
-                        .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                        .contentShape(ScaledCapsule(scale: metrics.circularButtonScale(for: .playerControls)))
-                        .pointerInteraction(cornerRadius: 29 * metrics.circularButtonScale(for: .playerControls))
+                        .playerControlSurface(radius: 29, scale: metrics.circularButtonScale(for: .playerControls))
                 }
                 #if !targetEnvironment(macCatalyst)
                 .keyboardShortcut(.rightArrow, modifiers: [])
@@ -318,9 +308,7 @@ struct PlayerControls: View {
                 } label: {
                     Label("Next Episode", systemImage: "forward.end.fill").appFont(.mediumStrong)
                         .padding(.horizontal, 16).frame(height: 40)
-                        .buttonSurface(.regular.interactive(), in: ScaledCapsule(scale: metrics.cornerScale(for: .playerControls)))
-                        .contentShape(ScaledCapsule(scale: metrics.cornerScale(for: .playerControls)))
-                        .pointerInteraction(cornerRadius: 20 * metrics.cornerScale(for: .playerControls))
+                        .playerControlSurface(radius: 20, scale: metrics.cornerScale(for: .playerControls))
                 }
                 .buttonStyle(.hoverPlain)
                 .help("Next episode")

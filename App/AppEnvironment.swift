@@ -12,15 +12,13 @@ import FallbackPlayer
 @MainActor
 final class AppEnvironment {
     let services: AppServices
-    let isUITesting: Bool
     /// The screen to open on (`BLUSION_ROUTE`, see `LaunchRoute`). Home unless a test or `scripts/snapshot.sh` asks for another.
     let launchRoute: LaunchRoute
     /// Nil in UI tests, which start with no addons, unless `BLUSION_SEED_DEFAULTS=1` (snapshots set it, so they show real catalogs).
     private let seeder: DefaultAddonSeeder?
 
-    private init(services: AppServices, isUITesting: Bool, launchRoute: LaunchRoute, seeder: DefaultAddonSeeder?) {
+    private init(services: AppServices, launchRoute: LaunchRoute, seeder: DefaultAddonSeeder?) {
         self.services = services
-        self.isUITesting = isUITesting
         self.launchRoute = launchRoute
         self.seeder = seeder
     }
@@ -59,7 +57,6 @@ final class AppEnvironment {
         let library: any LibraryStore
         let downloads: any DownloadStore
         let settingsDefaults: UserDefaults
-        var secretsInKeychain = true
         if uiTesting {
             store = InMemoryAddonStore()
             secrets = InMemorySecretStore()
@@ -75,8 +72,7 @@ final class AppEnvironment {
                 Task { @MainActor in SecretsSyncObserver.shared.secretsDidChangeLocally() }
             })
             secrets = device.store
-            secretsInKeychain = device.usesKeychain
-            if !secretsInKeychain { logger.log(.error, "Keychain unavailable to this build; secrets are kept in a private file") }
+            if !device.usesKeychain { logger.log(.error, "Keychain unavailable to this build; secrets are kept in a private file") }
             settingsDefaults = .standard
             // A digest of the synchronized secrets, so a change is noticed without the secrets leaving the Keychain. Memory only.
             let secretStore = device.store
@@ -207,7 +203,7 @@ final class AppEnvironment {
                                    decodesAV1InHardware: AVHardware.decodesAV1InHardware,
                                    widgets: widgets, widgetContent: widgetContent,
                                    posterRatings: posterRatings, handoffs: handoffs, searchHistory: searchHistory, traktAccount: traktAccount, trakt: trakt,
-                                   secretsInKeychain: secretsInKeychain, traktSyncState: traktSyncState, syncSchedulesItself: !uiTesting,
+                                   traktSyncState: traktSyncState, syncSchedulesItself: !uiTesting,
                                    addonSpeed: addonSpeed, widgetShuffle: widgetShuffle, downloads: downloadManager,
                                    sharedFolder: uiTesting ? nil : sharedFolder)
         if !uiTesting {
@@ -216,7 +212,7 @@ final class AppEnvironment {
         }
         let seedsDefaults = !uiTesting || environment["BLUSION_SEED_DEFAULTS"] == "1"
         let seeder = seedsDefaults ? DefaultAddonSeeder(registry: registry, flags: DefaultsFlagStore(defaults: settingsDefaults)) : nil
-        return AppEnvironment(services: services, isUITesting: uiTesting, launchRoute: LaunchRoute.parse(environment["BLUSION_ROUTE"]) ?? .home,
+        return AppEnvironment(services: services, launchRoute: LaunchRoute.parse(environment["BLUSION_ROUTE"]) ?? .home,
                               seeder: seeder)
     }
 

@@ -12,13 +12,8 @@ extension PlayerViewModel {
 
     var subtitleStyle: SubtitleStyle { coordinator?.subtitleStyle ?? settings.player.subtitleStyle }
 
-    /// The line to draw, or nil. Reads the engine clock through `state.position`, so it updates with playback.
-    var cueText: String? {
-        guard case .external = subtitleChoice, case .overlay(let text, _, _) = drawing else { return nil }
-        return text?.text(at: state.position, offset: subtitleOffset)
-    }
-
-    /// The styled cues to draw now (empty when the engine draws them, or for picture subtitles).
+    /// The styled cues to draw now (empty when the engine draws them, or for picture subtitles). Reads the engine clock through
+    /// `state.position`, so it updates with playback.
     var activeCues: [SubtitleCue] {
         guard case .external = subtitleChoice, case .overlay(let text, _, _) = drawing else { return [] }
         return text?.cues(at: state.position, offset: subtitleOffset) ?? []
@@ -186,16 +181,19 @@ extension PlayerViewModel {
         }
     }
 
-    /// Text files parse to cues; PGS files decode to pictures.
+    /// Text files parse to cues; PGS files decode to pictures. Both are read off the main thread: a whole film's lines take long enough to
+    /// drop frames.
     private func loadOverlay(_ option: SubtitleOption) async throws -> (text: SubtitleTimeline?, bitmap: BitmapSubtitleTimeline?, simplified: Bool) {
         let data = try await services.subtitles.data(for: option, maxBytes: option.format == .pgs ? PGSDecoder.maximumBytes : SubtitleParser.largestAcceptedBytes)
-        if option.format == .pgs || data.starts(with: Array("PG".utf8)) {
-            let cues = try await Task.detached(priority: .userInitiated) { try PGSDecoder.decode(data) }.value
-            guard !cues.isEmpty else { throw SubtitleError.empty }
-            return (nil, BitmapSubtitleTimeline(cues: cues), false)
-        }
-        let parsed = try SubtitleParser.parse(data: data)
-        return (SubtitleTimeline(cues: parsed.cues), nil, SubtitleParser.needsEngineRendering(parsed.cues, format: parsed.format))
+        return try await Task.detached(priority: .userInitiated) {
+            if option.format == .pgs || data.starts(with: Array("PG".utf8)) {
+                let cues = try PGSDecoder.decode(data)
+                guard !cues.isEmpty else { throw SubtitleError.empty }
+                return (nil, BitmapSubtitleTimeline(cues: cues), false)
+            }
+            let parsed = try SubtitleParser.parse(data: data)
+            return (SubtitleTimeline(cues: parsed.cues), nil, SubtitleParser.needsEngineRendering(parsed.cues, format: parsed.format))
+        }.value
     }
 
     /// Engines match their tracks by title, so two files with the same title get distinct ones.
@@ -295,8 +293,6 @@ extension PlayerViewModel {
     }
 
     // MARK: OpenSubtitles
-
-    var hasOpenSubtitlesKey: Bool { !(settings.openSubtitlesAPIKey ?? "").isEmpty }
 
     /// Searches OpenSubtitles.com for this title (and episode) in the preferred subtitle language, matched to the stream's hash when known.
     func searchOpenSubtitles() async {

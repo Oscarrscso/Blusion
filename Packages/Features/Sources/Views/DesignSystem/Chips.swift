@@ -36,7 +36,7 @@ struct GlassChip: View {
                 button.finishedButtonStyle(nil, finish: appearance.buttonFinish)
             }
         }
-        .buttonBorderShape(metrics.cornerScale(for: .filters) == 1 ? .capsule : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .filters)))
+        .buttonBorderShape(metrics.buttonBorder(for: .filters))
         .clipShape(RoundedRectangle(cornerRadius: (isCompact ? 16 : fillsWidth && isTall ? 25 : 22) * metrics.cornerScale(for: .filters), style: .continuous))
         .controlSize(isCompact ? .small : fillsWidth && isTall ? .large : .regular)
         .pointerFeedback()

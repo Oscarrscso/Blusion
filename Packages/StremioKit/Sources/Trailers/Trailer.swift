@@ -53,12 +53,6 @@ public struct Trailer: Sendable, Hashable, Identifiable {
         return nil
     }
 
-    /// YouTube thumbnails, best first: `maxresdefault`, then `hq720`, then `mqdefault` (16:9, and always there). Empty for direct sources.
-    public var thumbnailCandidates: [URL] {
-        guard let youtubeID else { return [] }
-        return ["maxresdefault", "hq720", "mqdefault"].compactMap { URL(string: "https://img.youtube.com/vi/\(youtubeID)/\($0).jpg") }
-    }
-
     /// YouTube ids are short runs of letters, digits, `-` and `_`. Anything else an addon or TMDb sends is never put into a URL.
     public static func isYouTubeID(_ id: String) -> Bool {
         !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }

@@ -87,6 +87,40 @@ struct ActiveFilterChips: View {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
+/// Discover's and the Library's own large title, as on the category pages, without the empty navigation bar row above it. The Mac's pages
+/// draw their heading in the menus' row instead (see `BrowseFilterBar`).
+struct BrowsePageHeading: View {
+    let title: String
+    let isPhoneInLandscape: Bool
+    @Environment(\.layoutMetrics) private var metrics
+
+    var body: some View {
+        Text(title)
+            .appFont(.largeTitle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, isPhoneInLandscape ? metrics.pageMargin : Theme.Spacing.l)
+            .padding(.bottom, isPhoneInLandscape ? Theme.Spacing.l : Theme.Spacing.m)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// The scrolling, margins and bars of a page with a `BrowsePageHeading`.
+    func browsePage(title: String, isPhoneInLandscape: Bool) -> some View {
+        scrollIndicators(.visible, axes: .vertical)
+            .scrollIndicatorsFlash(onAppear: true)
+            .trackLandscapeTabScroll()
+            .screenBackground()
+            .browsePageTopMargin()
+            .navigationTitle(isPhoneInLandscape ? "" : title)
+            .pageTabBar(hidden: isPhoneInLandscape)
+            // The page draws its own title, so the gaps above and below it match.
+            .toolbar(.hidden, for: .navigationBar)
+    }
+}
+#endif
+
 /// The filter block the Library and Discover share, so the two pages look the same and differ only in their options: the type selector,
 /// menus that wrap on iPhone, then a removable chip for each active filter. The menus sit midway between the selector and the grid;
 /// chips under them keep their own padding, and go with the last chip so clearing every filter leaves no gap. On Mac the menus share

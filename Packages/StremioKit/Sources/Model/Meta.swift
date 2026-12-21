@@ -1,25 +1,5 @@
 import Foundation
 
-public struct MetaLink: Sendable, Equatable, Hashable, Codable {
-    public var name: String
-    public var category: String
-    public var url: String
-
-    public init(name: String, category: String, url: String) {
-        self.name = name
-        self.category = category
-        self.url = url
-    }
-
-    private enum Keys: String, CodingKey { case name, category, url }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: Keys.self)
-        guard let name = container.string(.name) else { throw DroppedItem(reason: "link without name") }
-        self.init(name: name, category: container.string(.category) ?? "", url: container.string(.url) ?? "")
-    }
-}
-
 /// Catalog item: enough to draw a poster and open Detail.
 public struct MetaPreview: Sendable, Equatable, Hashable, Codable, Identifiable {
     public var id: String
@@ -147,9 +127,6 @@ public struct Video: Sendable, Equatable, Hashable, Codable, Identifiable {
         self.ratingSource = usable == nil ? nil : (ratingSource ?? .addon)
     }
 
-    /// `84`, or nil without a usable rating: the score out of 100, never a decimal.
-    public var ratingText: String? { rating.map { String(Int(($0 * 10).rounded())) } }
-
     /// Parsed once with the metadata, so drawing a long-running show's cards never reparses every air date.
     public private(set) var airDate: Date?
 
@@ -221,7 +198,6 @@ public struct MetaDetail: Sendable, Equatable, Hashable, Codable, Identifiable {
     public var director: [String]
     public var cast: [String]
     public var writers: [String]
-    public var links: [MetaLink]
     public var videos: [Video]
     public var defaultVideoID: String?
     /// YouTube ids of the trailers, in the addon's order.
@@ -234,21 +210,20 @@ public struct MetaDetail: Sendable, Equatable, Hashable, Codable, Identifiable {
     public var name: String { preview.name }
 
     public init(preview: MetaPreview, released: String? = nil, director: [String] = [], cast: [String] = [],
-                writers: [String] = [], links: [MetaLink] = [], videos: [Video] = [], defaultVideoID: String? = nil,
+                writers: [String] = [], videos: [Video] = [], defaultVideoID: String? = nil,
                 trailers: [String] = [], trailerURLs: [URL] = []) {
         self.preview = preview
         self.released = released
         self.director = director
         self.cast = cast
         self.writers = writers
-        self.links = links
         self.videos = videos
         self.defaultVideoID = defaultVideoID
         self.trailers = trailers
         self.trailerURLs = trailerURLs
     }
 
-    private enum Keys: String, CodingKey { case released, director, cast, writer, writers, links, videos, behaviorHints, trailerStreams, trailers }
+    private enum Keys: String, CodingKey { case released, director, cast, writer, writers, videos, behaviorHints, trailerStreams, trailers }
     private enum HintKeys: String, CodingKey { case defaultVideoId }
 
     public init(from decoder: Decoder) throws {
@@ -266,7 +241,6 @@ public struct MetaDetail: Sendable, Equatable, Hashable, Codable, Identifiable {
                   director: container.stringArray(.director),
                   cast: container.stringArray(.cast),
                   writers: writers,
-                  links: container.lossyArray(.links),
                   videos: container.lossyArray(.videos),
                   defaultVideoID: hint,
                   trailers: Self.trailerIDs(streams: streams, legacy: container.lossyArray(.trailers)),
@@ -371,7 +345,7 @@ public struct MetaDetail: Sendable, Equatable, Hashable, Codable, Identifiable {
 extension MetaDetail {
     private enum EncodeKeys: String, CodingKey {
         case id, type, name, poster, posterShape, background, logo, description, releaseInfo, imdbRating, genres, runtime
-        case released, director, cast, writers, links, videos, behaviorHints, trailerStreams
+        case released, director, cast, writers, videos, behaviorHints, trailerStreams
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -392,7 +366,6 @@ extension MetaDetail {
         try container.encode(director, forKey: .director)
         try container.encode(cast, forKey: .cast)
         try container.encode(writers, forKey: .writers)
-        try container.encode(links, forKey: .links)
         try container.encode(videos, forKey: .videos)
         try container.encode(trailers.map { ["ytId": $0] } + trailerURLs.map { ["url": $0.absoluteString] }, forKey: .trailerStreams)
         if let defaultVideoID { try container.encode(["defaultVideoId": defaultVideoID], forKey: .behaviorHints) }

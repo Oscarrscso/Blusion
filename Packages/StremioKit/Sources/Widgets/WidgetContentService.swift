@@ -287,8 +287,7 @@ public final class WidgetContentService: Sendable {
 
     /// The TMDb Read Access Token in Settings, trimmed; nil when none is set.
     private func tmdbReadToken() async -> String? {
-        let token = await settings.load().tmdbReadToken?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return token?.isEmpty == false ? token : nil
+        await settings.load().tmdbReadToken?.nonBlank
     }
 
     private static func interleave(_ lists: [[MetaPreview]], limit: Int) -> [MetaPreview] {

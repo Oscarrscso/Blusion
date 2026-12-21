@@ -484,10 +484,6 @@ struct StoreCaseBack: View, Equatable {
         }
     }
 
-    private var still: URL? {
-        PosterQuality.landscape(item.background) ?? MetahubArtwork.background(imdbID: item.id) ?? PosterQuality.poster(for: item)
-    }
-
     var body: some View {
         let height = StoreCase.height(forWidth: width)
         let rim = StoreCase.Rim(width: width)
@@ -563,7 +559,7 @@ struct StoreCaseBack: View, Equatable {
                     .multilineTextAlignment(.leading)
                     .lineLimit(5)
             }
-            StoreStill(url: still, title: item.name, width: unit * 78, border: max(1, unit * 0.7))
+            StoreStill(url: PosterQuality.still(for: item), title: item.name, width: unit * 78, border: max(1, unit * 0.7))
                 .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
             footer(unit: unit)

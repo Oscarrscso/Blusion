@@ -181,12 +181,6 @@ struct LibraryFilter: Equatable, Sendable {
 
     init() {}
 
-    /// True when any filter restricts the list (the sort does not count).
-    var isNarrowing: Bool {
-        !kinds.isEmpty || !statuses.isEmpty || minimumYear != nil || maximumYear != nil || !genres.isEmpty || minimumRating != nil
-            || addedWithin != .anyTime
-    }
-
     /// Removes every filter and keeps the sort.
     mutating func clearFilters() {
         kinds = []
@@ -397,13 +391,6 @@ enum LibraryFiltering {
         case let (nil, high?): "Until \(high)"
         case (nil, nil): ""
         }
-    }
-
-    /// The earliest and latest years any entry has; nil when none has a year.
-    static func yearRange(in entries: [LibraryEntry]) -> ClosedRange<Int>? {
-        let years = entries.compactMap(\.year)
-        guard let low = years.min(), let high = years.max() else { return nil }
-        return low...high
     }
 
     /// "80" for 8.0 and "75" for 7.5: the threshold as a whole score out of 100, the way the rating picker and chips show it.

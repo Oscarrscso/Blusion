@@ -11,13 +11,6 @@ enum LogoTrim {
     /// Alpha above which a pixel is part of the logo's solid lettering, not a glow or haze around it.
     static let solidThreshold: UInt8 = 230
 
-    /// The bounding box, in pixels from the top left, of the pixels whose alpha is above the threshold. Nil when nothing is visible, the
-    /// image cannot be read, or the whole image is visible (nothing to trim).
-    static func visibleBounds(of image: CGImage, threshold: UInt8 = alphaThreshold) -> CGRect? {
-        guard let box = alphaBounds(of: image, thresholds: [threshold]).first ?? nil else { return nil }
-        return box.width == CGFloat(image.width) && box.height == CGFloat(image.height) ? nil : box
-    }
-
     /// The horizontal span, in pixels, the logo is laid out by: the visible box widened with transparent space on its shorter side, so
     /// the solid lettering sits at its centre. A haze trailing further to one side (Project Hail Mary) would otherwise pull the
     /// lettering off the centre line. Nil leaves the visible box as it is.

@@ -164,8 +164,7 @@ struct WidgetGalleryView: View {
                         .pointerFeedback()
                 }
                 .finishedProminentButtonStyle(appearance.buttonFinish)
-                .buttonBorderShape(metrics.cornerScale(for: .actionButtons) == 1
-                    ? .capsule : .roundedRectangle(radius: Theme.Radius.surface * metrics.cornerScale(for: .actionButtons)))
+                .buttonBorderShape(metrics.buttonBorder(for: .actionButtons))
                 .controlSize(.small)
                 .disabled(!enabled)
                 .accessibilityLabel(isAdded(option) ? "\(option.name) Added" : "Add \(option.name)")

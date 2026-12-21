@@ -38,8 +38,6 @@ final class CatalogListViewModel {
     private(set) var items: [MetaPreview] = []
     private(set) var state: State = .loading
     private(set) var canLoadMore = false
-    /// Loaded, and nothing to show. A failed load is not empty.
-    var isEmpty: Bool { state == .loaded && items.isEmpty }
 
     /// The order and narrowing the grid shows. The order is remembered for this list's title; the narrowing starts clear each visit.
     var filter = CatalogListFilter() {
@@ -150,13 +148,6 @@ final class CatalogListViewModel {
         guard !fresh.isEmpty else { return }
         var generator = SystemRandomNumberGenerator()
         shuffleRank.merge(CatalogListFiltering.shuffleRanks(for: fresh, from: shuffleRank.count, using: &generator)) { old, _ in old }
-    }
-
-    /// Refresh must ask the sources again, even when their cached page has not expired.
-    func refresh() async {
-        await services.posterRatings.refresh()
-        await services.widgetContent.invalidate()
-        await load()
     }
 
     /// Loads the first page across all sources. Items already on screen stay until the new ones arrive.

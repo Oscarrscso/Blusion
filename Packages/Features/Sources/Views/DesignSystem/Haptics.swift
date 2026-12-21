@@ -254,22 +254,34 @@ struct ShelfScroll<Content: View>: View {
     /// of the shelf's width.
     private var shelfArrows: some View {
         HStack {
-            shelfArrow(systemName: "chevron.left", label: "Scroll back", step: -1, enabled: canScrollBack)
+            ShelfArrow(systemName: "chevron.left", label: "Scroll back", enabled: canScrollBack) { page(by: -1) }
             Spacer()
-            shelfArrow(systemName: "chevron.right", label: "Scroll forward", step: 1,
-                       enabled: canScrollForward)
+            ShelfArrow(systemName: "chevron.right", label: "Scroll forward", enabled: canScrollForward) { page(by: 1) }
         }
         .padding(.horizontal, Theme.Spacing.s)
         .frame(maxHeight: .infinity)
     }
 
-    private func shelfArrow(systemName: String, label: String, step: CGFloat, enabled: Bool) -> some View {
-        Button {
-            // The shelf rests at minus its leading margin, so a page back stops there rather than cutting the margin off the first card.
-            let metrics = shelfTracking.metrics
-            let target = max(-margin, metrics.offset + step * metrics.viewWidth * 0.8)
-            withAnimation(Theme.Motion.snap) { shelfPosition.scrollTo(x: target) }
-        } label: {
+    private func page(by step: CGFloat) {
+        // The shelf rests at minus its leading margin, so a page back stops there rather than cutting the margin off the first card.
+        let metrics = shelfTracking.metrics
+        let target = max(-margin, metrics.offset + step * metrics.viewWidth * 0.8)
+        withAnimation(Theme.Motion.snap) { shelfPosition.scrollTo(x: target) }
+    }
+    #endif
+}
+
+#if targetEnvironment(macCatalyst)
+/// A chevron at the end of a shelf, on the Mac.
+struct ShelfArrow: View {
+    let systemName: String
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+    @Environment(\.layoutMetrics) private var metrics
+
+    var body: some View {
+        Button(action: action) {
             Image(systemName: systemName)
                 .font(.headline.weight(.semibold))
                 .frame(width: 40, height: 40)
@@ -284,8 +296,8 @@ struct ShelfScroll<Content: View>: View {
         .opacity(enabled ? 1 : 0)
         .accessibilityLabel(label)
     }
-    #endif
 }
+#endif
 
 /// The shelf's page margin. A pinned row also clears the vertical safe-area margin: that margin would inset the card inside the pinned
 /// height and leave a gap under it, or clip the card's foot. Other shelves keep the horizontal margin alone, as they always have.

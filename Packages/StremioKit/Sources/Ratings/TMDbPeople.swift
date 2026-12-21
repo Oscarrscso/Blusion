@@ -151,15 +151,12 @@ public struct TMDbPerson: Sendable, Equatable, Identifiable {
     public let biography: String?
     /// TMDb's department for the person: "Acting", "Directing", "Writing", "Production" and so on.
     public let department: String?
-    /// A portrait, 632 pt tall. Nil when TMDb has none.
-    public let profile: URL?
 
-    public init(id: Int, name: String, biography: String?, department: String?, profile: URL?) {
+    public init(id: Int, name: String, biography: String?, department: String?) {
         self.id = id
         self.name = name
         self.biography = biography
         self.department = department
-        self.profile = profile
     }
 
     public static func parse(_ data: Data) throws -> TMDbPerson {
@@ -167,8 +164,7 @@ public struct TMDbPerson: Sendable, Equatable, Identifiable {
         do { raw = try JSONDecoder().decode(RawPersonResponse.self, from: data) } catch { throw AddonError.invalidJSON }
         let biography = raw.biography?.trimmingCharacters(in: .whitespacesAndNewlines)
         return TMDbPerson(id: raw.id, name: raw.name ?? "", biography: biography?.isEmpty == false ? biography : nil,
-                          department: raw.knownForDepartment?.isEmpty == false ? raw.knownForDepartment : nil,
-                          profile: TMDbImage.url(raw.profilePath, size: "h632"))
+                          department: raw.knownForDepartment?.isEmpty == false ? raw.knownForDepartment : nil)
     }
 }
 
@@ -488,12 +484,10 @@ private struct RawPersonResponse: Decodable {
     let name: String?
     let biography: String?
     let knownForDepartment: String?
-    let profilePath: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name, biography
         case knownForDepartment = "known_for_department"
-        case profilePath = "profile_path"
     }
 }
 
@@ -528,8 +522,7 @@ private struct RawCredit: Decodable {
         if let department, !department.isEmpty, character == nil {
             return .crew(job: department, department: department)
         }
-        let trimmed = character?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .acting(character: trimmed?.isEmpty == false ? trimmed : nil)
+        return .acting(character: character?.nonBlank)
     }
 
     enum CodingKeys: String, CodingKey {

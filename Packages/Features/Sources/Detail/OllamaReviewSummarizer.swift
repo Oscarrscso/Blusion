@@ -26,10 +26,6 @@ struct OllamaReviewSummarizer: ReviewSummarizing {
     func consensus(of reviews: [String]) async -> ReviewConsensus? {
         await ReviewSummaryPipeline(generator: OllamaReviewThemeGenerator()).consensus(of: reviews)
     }
-
-    func consensus(of reviews: [String], progress: @escaping @Sendable (Int, Int) -> Void) async -> ReviewConsensus? {
-        await ReviewSummaryPipeline(generator: OllamaReviewThemeGenerator()).consensus(of: reviews, progress: progress)
-    }
 }
 
 struct OllamaReviewThemeGenerator: ReviewThemeGenerating {

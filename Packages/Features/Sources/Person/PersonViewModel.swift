@@ -88,12 +88,6 @@ extension TMDbPersonCredit {
     var titleDestination: TMDbTitleDestination {
         TMDbTitleDestination(tmdbID: tmdbID, mediaType: mediaType, name: title, poster: poster, backdrop: backdrop, year: year)
     }
-
-    /// The title as the shared media cards draw it. Its id names the title by TMDb id, since no IMDb id is known yet.
-    var preview: MetaPreview {
-        MetaPreview(id: "tmdb:\(mediaType):\(tmdbID)", type: isMovie ? "movie" : "series", name: title.isEmpty ? "Untitled" : title,
-                    poster: poster, background: backdrop, releaseInfo: year.map(String.init))
-    }
 }
 
 /// A person's page: who they are, what they are known for, and every movie and series they are credited on.

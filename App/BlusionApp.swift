@@ -83,6 +83,16 @@ struct RootView: View {
         }
     }
 
+    /// Brings Spotlight up to date with the saved library once Home's rows are in, so it holds up neither them nor the splash. UI tests have
+    /// no index.
+    private func reindexLibrary() {
+        guard let library = environment.services.library as? SpotlightIndexingLibrary else { return }
+        Task(priority: .utility) {
+            await HomeStartup.shared.waitUntilSettled()
+            await library.reindex()
+        }
+    }
+
     /// Holds the logo over the tabs until Home's first row has answered (at most 1.5 s), so what shows past it is content, then lets it
     /// go at the Appearance animation speed. A launch that opens on another tab lets it go at once.
     private func hideSplash() async {
@@ -141,12 +151,9 @@ struct RootView: View {
             await reloadReviewServices()
             await environment.seedDefaultAddons()
             isReady = true
-            if !environment.isUITesting {
-                let saved = await environment.services.library.all()
-                await LibrarySpotlightIndexer.sync(saved)
-            }
             Task { await hideSplash() }
             refreshIMDbDataset()
+            reindexLibrary()
             #if targetEnvironment(macCatalyst)
             if ProcessInfo.processInfo.environment["BLUSION_WINDOW_SIZE"] == nil {
                 for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
