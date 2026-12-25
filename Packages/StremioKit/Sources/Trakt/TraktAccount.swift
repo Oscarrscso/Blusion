@@ -249,6 +249,16 @@ public actor TraktAccount {
         try await authorizedRequest(path: path)
     }
 
+    /// Names the user signed in, the same for every sign-in to one account and on every device. Throws `invalidResponse` when the answer
+    /// does not say.
+    public func userID() async throws -> String {
+        let result = try await authorizedRequest(path: "users/settings")
+        guard let user = try? JSONDecoder().decode(TraktSettingsResponse.self, from: result.data).user, !user.ids.uuid.isEmpty else {
+            throw TraktAccountError.invalidResponse
+        }
+        return user.ids.uuid
+    }
+
     /// Watchlist titles with the date each was listed.
     public func watchlistEntries() async throws -> [TraktSavedItem] {
         try await allPages("sync/watchlist", decode: decodeEntries).compactMap(\.watchlistItem)
@@ -579,6 +589,16 @@ private struct TraktSyncEntry: Decodable {
     fileprivate static func date(_ text: String?) -> Date? {
         text.flatMap(TraktDate.parse)
     }
+}
+
+/// The part of the `users/settings` answer that says whose it is. Trakt gives the `uuid` for apps to know a user by.
+private struct TraktSettingsResponse: Decodable {
+    struct User: Decodable {
+        struct IDs: Decodable { let uuid: String }
+        let ids: IDs
+    }
+
+    let user: User
 }
 
 /// The `sync/last_activities` answer. Every key is optional, so a partial or newer answer still decodes.

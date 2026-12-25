@@ -66,6 +66,8 @@ public actor TraktSync {
     /// The state as the store last got it, so a change that changed nothing (a position saved while signed out) writes nothing.
     private var stored = TraktSyncState()
     private var isLoaded = false
+    /// The sign-in last seen (`TraktSignIn.id`). Changes are queued under it, before it is known whose it is.
+    private var seenSignIn: String?
     /// The sync that is running or was last asked for. Each new one waits for it, so two never run at once.
     private var running: Task<Summary, Error>?
     private var scheduled: Task<Void, Never>?
@@ -234,20 +236,38 @@ public actor TraktSync {
         forgotten += 1
     }
 
-    /// Whether somebody is signed in to Trakt. A sign-in to another account can arrive from another device through iCloud Keychain: what
-    /// was known of the last account's lists, and the changes meant for it, are dropped first. Otherwise everything the new account does
-    /// not hold would be taken for removed.
+    /// Whether somebody is signed in to Trakt. The sign-in is noted for the changes queued next.
     private func isSignedIn() async -> Bool {
         guard let signIn = await account.signIn() else { return false }
-        if state.signIn != signIn.id {
-            forgetAccount()
-            state.signIn = signIn.id
-        }
+        seenSignIn = signIn.id
         return true
     }
 
-    private func forgetAccount() {
-        state.operations = []
+    /// Before anything is read or sent for a new sign-in, which can arrive from another device through iCloud Keychain: Trakt says whose
+    /// it is. The same user goes on with everything still waiting. For another one, what was known of the last account's lists and the
+    /// changes meant for it are dropped. Otherwise everything the new account does not hold would be taken for removed.
+    private func settleSignIn() async throws {
+        guard let signIn = await account.signIn() else { throw TraktAccountError.needsSignIn }
+        let isNew = signIn.id != state.signIn
+        guard isNew || state.user == nil else { return }
+        var user: String?
+        do {
+            user = try await account.userID()
+        } catch let error as TraktAccountError where isNew && state.user != nil && (error.isTransient || Self.needsSignIn(error)) {
+            // It may be the same user: the next sync asks again.
+            throw error
+        } catch {
+            // Trakt does not say. A new sign-in then counts as another user's.
+        }
+        try await checkSameSignIn(signIn.id)
+        if isNew, user == nil || user != state.user { forgetAccount(keepingChangesUnder: signIn.id) }
+        state.signIn = signIn.id
+        state.user = user
+    }
+
+    /// Drops what was known of an account's lists, and the changes waiting but for those made under `signIn`.
+    private func forgetAccount(keepingChangesUnder signIn: String? = nil) {
+        state.operations.removeAll { signIn == nil || $0.signIn != signIn }
         state.syncedSaved = []
         state.syncedWatched = []
         state.sentSaved = []
@@ -267,6 +287,8 @@ public actor TraktSync {
     private func enqueue(_ operation: TraktSyncOperation) {
         // In ghost mode nothing is queued for Trakt, so nothing done meanwhile is sent once it is switched off.
         guard !GhostMode.isOn else { return }
+        var operation = operation
+        operation.signIn = seenSignIn
         if let index = state.operations.firstIndex(where: { $0.id == operation.id }) {
             let waiting = state.operations.remove(at: index)
             let traktHasIt = operation.slot == .saved
@@ -356,6 +378,7 @@ public actor TraktSync {
         guard await isSignedIn(), !GhostMode.isOn else { return Summary() }
         var summary = Summary()
         do {
+            try await settleSignIn()
             if force || now().timeIntervalSince(lastCheck) >= Self.checkInterval {
                 try await pull(force: force, sendingLocalOnly: sendingLocalOnly, into: &summary)
             }
@@ -444,10 +467,10 @@ public actor TraktSync {
         await persist()
     }
 
-    /// Before an answer is merged: it is the answer of the account signed in now.
-    private func checkSameSignIn(_ signIn: String?) async throws {
-        guard await isSignedIn() else { throw TraktAccountError.needsSignIn }
-        guard state.signIn == signIn else { throw TraktAccountError.credentialsChanged }
+    /// Before an answer is used: it is the answer of the sign-in in use now.
+    private func checkSameSignIn(_ id: String?) async throws {
+        guard let signIn = await account.signIn() else { throw TraktAccountError.needsSignIn }
+        guard signIn.id == id else { throw TraktAccountError.credentialsChanged }
     }
 
     /// A title Trakt holds comes back here unless it was removed here at or after Trakt's date for it. Without a date from Trakt, the
@@ -786,6 +809,7 @@ public actor TraktSync {
         _ = await running?.result
         forgetAccount()
         state.signIn = nil
+        state.user = nil
         pause = .none
         failures = 0
         await persist()

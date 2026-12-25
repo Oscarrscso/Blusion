@@ -30,6 +30,8 @@ struct TraktSyncOperation: Codable, Sendable, Equatable, Identifiable {
     var attempts = 0
     /// The earliest time to send it. A playing title's position waits here until playback has been still for a moment.
     var notBefore: Date
+    /// The sign-in it was made under (`TraktSignIn.id`).
+    var signIn: String?
 
     /// Nil when Trakt cannot take the change: only IMDb movies, shows and episodes sync. Saving is about a whole title; the watched
     /// mark and the paused position are about a movie or one episode.
@@ -125,6 +127,8 @@ public struct TraktSyncState: Codable, Sendable, Equatable {
     var collected: Set<String> = []
     /// The Trakt sign-in everything here about Trakt's lists, and the queue, belongs to (`TraktSignIn.id`).
     var signIn: String?
+    /// The user of that sign-in (`TraktAccount.userID`), so the same account signed in again is recognised. Nil until Trakt has said.
+    var user: String?
     /// Trakt's change dates when it was last read, so only what changed is fetched again.
     var activities: TraktLastActivities?
     /// When everything was last read whatever the change dates said.
@@ -136,7 +140,7 @@ public struct TraktSyncState: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case operations, removedSaved, unwatched, removedPlayback, syncedSaved, syncedWatched, collected, activities, lastFullPull
-        case readsWholeHistory, sentSaved, sentWatched, watchedSaved, signIn
+        case readsWholeHistory, sentSaved, sentWatched, watchedSaved, signIn, user
     }
 
     /// A file written by an earlier build decodes with what it has; anything missing starts empty.
@@ -153,6 +157,7 @@ public struct TraktSyncState: Codable, Sendable, Equatable {
         watchedSaved = try container.decodeIfPresent([String: Date].self, forKey: .watchedSaved) ?? [:]
         collected = try container.decodeIfPresent(Set<String>.self, forKey: .collected) ?? []
         signIn = try container.decodeIfPresent(String.self, forKey: .signIn)
+        user = try container.decodeIfPresent(String.self, forKey: .user)
         activities = try container.decodeIfPresent(TraktLastActivities.self, forKey: .activities)
         lastFullPull = try container.decodeIfPresent(Date.self, forKey: .lastFullPull)
         // An earlier build's history is read again at the next sync, which brings back the watched marks it cleared by mistake.
