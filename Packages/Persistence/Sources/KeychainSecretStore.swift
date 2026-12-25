@@ -113,14 +113,7 @@ public final class KeychainSecretStore: SecretStore, Sendable {
 
     public func set(_ value: String, for key: String) async throws {
         guard synchronizes(key) else {
-            let base = baseQuery(key)
-            let deleteStatus = SecItemDelete(base as CFDictionary)
-            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else { throw KeychainError.status(deleteStatus) }
-            var add = base
-            add[kSecValueData as String] = Data(value.utf8)
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            let status = SecItemAdd(add as CFDictionary, nil)
-            guard status == errSecSuccess else { throw KeychainError.status(status) }
+            try write(value, over: baseQuery(key), accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
             return
         }
         try writeSynchronized(value, for: key)
@@ -140,17 +133,26 @@ public final class KeychainSecretStore: SecretStore, Sendable {
         onSynchronizedChange?()
     }
 
+    /// Changes the item in place, so a read at the same moment finds the old value or the new one and never none: a missing token reads as
+    /// signed out. Where it cannot be changed, it is deleted and added again.
+    private func write(_ value: String, over query: [String: Any], accessible: CFString) throws {
+        let content: [String: Any] = [kSecValueData as String: Data(value.utf8), kSecAttrAccessible as String: accessible]
+        let updateStatus = SecItemUpdate(query as CFDictionary, content as CFDictionary)
+        if updateStatus == errSecSuccess { return }
+        if updateStatus != errSecItemNotFound {
+            // Locked until the first unlock after a restart: an item deleted now could not be added again.
+            guard updateStatus != errSecInteractionNotAllowed else { throw KeychainError.status(updateStatus) }
+            let deleteStatus = SecItemDelete(query as CFDictionary)
+            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else { throw KeychainError.status(deleteStatus) }
+        }
+        let status = SecItemAdd(query.merging(content) { $1 } as CFDictionary, nil)
+        guard status == errSecSuccess else { throw KeychainError.status(status) }
+    }
+
     /// Replaces the synchronizable item and retires this device's older device-only item for the same key.
     private func writeSynchronized(_ value: String, for key: String) throws {
-        let base = synchronizableQuery(key)
-        let deleteStatus = SecItemDelete(base as CFDictionary)
-        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else { throw KeychainError.status(deleteStatus) }
-        var add = base
-        add[kSecValueData as String] = Data(value.utf8)
         // A synchronizable item cannot be ThisDeviceOnly.
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else { throw KeychainError.status(status) }
+        try write(value, over: synchronizableQuery(key), accessible: kSecAttrAccessibleAfterFirstUnlock)
         // The status is ignored: the synchronizable item is saved either way, and a leftover legacy item is only ever read as a fallback.
         _ = SecItemDelete(deviceOnlyQuery(key) as CFDictionary)
     }

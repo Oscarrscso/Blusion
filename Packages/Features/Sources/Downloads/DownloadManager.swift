@@ -22,7 +22,8 @@ public final class DownloadManager {
     private let hardwareAV1: Bool
     private let persistent: Bool
     private var reconciling = true
-    private var root: URL?
+    /// Set by tests, which have no background session.
+    var root: URL?
     private var adapter: DownloadSession?
     private var saving: Task<Void, any Error>?
     private var pausing: Set<UUID> = []
@@ -31,10 +32,12 @@ public final class DownloadManager {
     private(set) var loadingRequests: Set<String> = []
     private var addingSeasonEpisodes: Set<String> = []
     private var startup: Task<Void, Never>?
+    /// The saved downloads could not be read, so nothing may be saved over them.
+    private var storeUnreadable = false
     private var listener: Task<Void, Never>?
     private var subtitleTasks: [UUID: Task<Void, Never>] = [:]
     private var retryTasks: [UUID: Task<Void, Never>] = [:]
-    private var active: [UUID: URLSessionDownloadTask] = [:]
+    var active: [UUID: URLSessionDownloadTask] = [:]
     private var preparing: Set<UUID> = []
     private var playing: Set<UUID> = []
     private(set) var transferSpeeds: [UUID: Double] = [:]
@@ -80,8 +83,12 @@ public final class DownloadManager {
     }
     private func launch() async {
         defer { isReady = true }
+        do { items = try await store.loadAll() } catch {
+            storeUnreadable = true
+            errorMessage = "Downloads unavailable"
+            return
+        }
         do {
-            items = try await store.loadAll()
             guard persistent else { return }
             // Older records can recover typed release facts from their device-local secret, without querying an addon.
             for item in items where item.mediaDetails == nil {
@@ -132,6 +139,8 @@ public final class DownloadManager {
         try await secrets.set(JSONEncoder().encode(credential).base64EncodedString(), for: key(id))
     }
     private func persist() async throws {
+        // A save replaces the whole list, so downloads that could not be read are never saved over.
+        guard !storeUnreadable else { throw DownloadError.storage }
         let previous = saving
         let records = items
         let store = store
@@ -149,6 +158,7 @@ public final class DownloadManager {
         guard enqueueing.insert(ranked.id).inserted else { return true }
         defer { enqueueing.remove(ranked.id) }
         await start()
+        guard !storeUnreadable else { errorMessage = "Downloads unavailable"; return false }
         let config = await configuration()
         guard DownloadItem.validRequest(request), let container = DownloadEligibility.container(for: ranked, config: config),
               case .direct(let url) = ranked.stream.source, let identity = PlaybackStreamIdentity.make(for: ranked.stream) else {
@@ -340,12 +350,16 @@ public final class DownloadManager {
         return (failed, pending)
     }
     func preferencesChanged() async {
+        await start()
         // A new request is required because cellular access belongs to the request, including resumed system requests.
         let ids = items.filter { $0.state == .downloading || $0.state == .queued }.map(\.id)
         for id in ids {
+            // An earlier one's pause takes a while: this one may have finished, failed or been paused by hand since.
+            guard let i = index(id), [.downloading, .queued].contains(items[i].state) else { continue }
             await pause(id)
+            guard let i = index(id), items[i].state == .paused else { continue }
             try? await secrets.remove(key(id) + ".resume")
-            if let i = index(id) { items[i].state = .queued }
+            if let i = index(id), items[i].state == .paused { items[i].state = .queued }
         }
         try? await persist()
         await pump()
@@ -410,7 +424,7 @@ public final class DownloadManager {
         items[i].state = .failed; items[i].failure = message
         do { try await persist() } catch { errorMessage = "Could not save download state" }
     }
-    private func handle(_ event: DownloadSession.Event) async {
+    func handle(_ event: DownloadSession.Event) async {
         switch event {
         case .progress(let id, let taskID, let received, let expected, let response):
             guard active[id]?.taskIdentifier == taskID else { return }
@@ -450,12 +464,13 @@ public final class DownloadManager {
             guard let i = index(id), !isDeleting(id),
                   active[id]?.taskIdentifier == taskID || (reconciling && active[id] == nil && items[i].state == .queued) else { return }
             if reconciling, items[i].state == .queued { items[i].state = .downloading }
-            if [401, 403, 410].contains(response.status) {
+            if Self.expiredStatuses.contains(response.status) {
                 try? FileManager.default.removeItem(at: incoming)
                 await retry(id, expired: true)
                 return
             }
-            guard items[i].state == .downloading else { try? FileManager.default.removeItem(at: incoming); return }
+            // A pause or a restart can land just as the last byte does. The file is whole, so it is kept rather than fetched again.
+            guard items[i].state == .downloading || (items[i].state != .complete && [200, 206].contains(response.status)) else { return }
             do { try await finish(id, incoming: incoming, response: response) } catch {
                 try? FileManager.default.removeItem(at: incoming)
                 if error is DownloadError { await fail(id, "Invalid media response") } else { await fail(id, "Could not save media") }
@@ -470,7 +485,7 @@ public final class DownloadManager {
             transferSpeeds[id] = nil; rateSamples[id] = nil
             if isDeleting(id) { await remove(id); return }
             if let i = index(id), items[i].state == .downloading {
-                if [401, 403, 410].contains(response.status) {
+                if Self.expiredStatuses.contains(response.status) {
                     await retry(id, expired: true)
                 } else if code == NSFileWriteOutOfSpaceError || code == URLError.cannotWriteToFile.rawValue {
                     await fail(id, "Not enough storage")
@@ -510,6 +525,8 @@ public final class DownloadManager {
             }
         }
     }
+    /// What a debrid service or addon answers once a link has run out: the stream is looked up again for a new one.
+    private static let expiredStatuses: Set<Int> = [401, 403, 404, 410]
     private func retry(_ id: UUID, expired: Bool) async {
         guard let i = index(id), items[i].state == .downloading, !isDeleting(id) else { return }
         guard items[i].retries < 3 else {
@@ -529,6 +546,8 @@ public final class DownloadManager {
                     if isDeleting(id) { Task { await remove(id) } } else { Task { await pump() } }
                 }
                 do { try await refresh(id) } catch {
+                    // Paused meanwhile, and perhaps resumed since: that is not a failure to renew.
+                    guard !Task.isCancelled else { return }
                     retryTasks[id] = nil
                     await fail(id, "Original stream could not be renewed")
                     return
@@ -627,7 +646,8 @@ public final class DownloadManager {
         items[current].completedAt = Date()
         transferSpeeds[id] = nil; rateSamples[id] = nil
         try await persist()
-        try await secrets.remove(key(id) + ".resume")
+        // The file is saved by now, so leftover resume data must not turn it into a failed download.
+        try? await secrets.remove(key(id) + ".resume")
         // Other downloads can move or disappear while the store and keychain are saving.
         guard let finished = items.first(where: { $0.id == id && $0.pendingDeletion != true }) else { return }
         await notifications?.noteFinishedDownload(id: id, title: DownloadFinishCopy.title(of: finished.request))
@@ -673,7 +693,9 @@ public final class DownloadManager {
                 try enoughSpace(Int64(data.count), excluding: id)
                 guard let current = index(id), !isDeleting(id) else { return }
                 try data.write(to: root.appendingPathComponent(path), options: .atomic)
-                let language = option.lang.count <= 3 && option.lang.allSatisfy(\.isLetter) ? option.lang : "und"
+                // Addons also send "pt-BR" or "English".
+                let code = LanguageCodes.normalise(option.lang)
+                let language = code.count <= 3 && code.allSatisfy(\.isLetter) ? code : "und"
                 items[current].subtitles.append(DownloadSubtitle(path: path, language: language))
             } catch { continue } // A subtitle failure never discards the video.
         }

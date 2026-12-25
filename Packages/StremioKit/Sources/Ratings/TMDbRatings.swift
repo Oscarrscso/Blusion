@@ -141,7 +141,7 @@ public struct TMDbRatings: Sendable {
         guard let show = try Self.parseFind(find).tv_results?.first, show.id > 0 else { return [:] }
         let (url, headers) = try request(path: ["tv", String(show.id), "season", String(season)])
         do {
-            let result = try await client.get(url, headers: headers, limits: FetchLimits(maxBytes: 512 * 1024), timeout: 6)
+            let result = try await client.get(url, headers: headers, limits: Self.seasonLimits, timeout: 6)
             return try Self.parseSeason(result.data)
         } catch AddonError.notFound {
             return [:]

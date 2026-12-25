@@ -46,6 +46,9 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
     private let defaults: UserDefaults
     private let secrets: any SecretStore
     private let logger: AddonLogger
+    private let lock = NSLock()
+    /// Secrets whose last read failed. They loaded as empty, which is not the user clearing them.
+    private var unread: Set<String> = []
 
     public init(defaults: UserDefaults = .standard, secrets: any SecretStore, logger: AddonLogger = .silent) {
         self.defaults = defaults
@@ -164,14 +167,19 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
     /// A failed read is logged with its reason and reads as "not set": the settings screen then shows the field empty.
     private func secret(_ key: String) async -> String? {
         do {
-            return try await secrets.get(key)
+            let value = try await secrets.get(key)
+            lock.withLock { _ = unread.remove(key) }
+            return value
         } catch {
             logger.log(.error, "secret \(key) could not be read: \(error)")
+            lock.withLock { _ = unread.insert(key) }
             return nil
         }
     }
 
+    /// Writes a secret that changed. Settings are saved whole, and writing the others again would send each through iCloud Keychain.
     private func store(_ value: String, for key: String) async {
+        if (try? await secrets.get(key)) == value { return }
         do { try await secrets.set(value, for: key) } catch {
             logger.log(.error, "secret \(key) could not be saved: \(error)")
         }
@@ -183,10 +191,11 @@ public final class DefaultsSettingsStore: SettingsStore, @unchecked Sendable {
         }
     }
 
-    /// Removes a secret the settings left empty. One the Keychain can't read right now (locked before first unlock)
-    /// only loaded as empty, so it is kept rather than deleted.
+    /// Removes a secret the settings left empty. One the Keychain can't read right now, or couldn't when the settings were loaded (locked
+    /// before first unlock), only loaded as empty, so it is kept rather than deleted.
     private func clear(_ key: String) async {
-        do { _ = try await secrets.get(key) } catch { return }
+        guard !lock.withLock({ unread.contains(key) }) else { return }
+        do { if try await secrets.get(key) == nil { return } } catch { return }
         await remove(key)
     }
 }

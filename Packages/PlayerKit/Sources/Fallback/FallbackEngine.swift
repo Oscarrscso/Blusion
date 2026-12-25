@@ -124,6 +124,8 @@ public final class FallbackEngine: PlaybackEngine, VideoSurfaceProviding {
     private var startHold: Task<Void, Never>?
     /// Play was asked for and pause has not been since: what the start does once it is let through.
     private var wantsPlay = false
+    /// The backend's last report agrees with `wantsPlay`, so a report that differs is someone else's play or pause.
+    private var isAcknowledged = false
     private var loadBegan = ContinuousClock.now
 
     /// The backend has reported the load (and it has not failed or stopped since).
@@ -174,16 +176,18 @@ public final class FallbackEngine: PlaybackEngine, VideoSurfaceProviding {
         startHold?.cancel()
         startHold = nil
         wantsPlay = false
+        isAcknowledged = false
         loadBegan = .now
         var fresh = PlaybackState()
         fresh.status = .loading
+        fresh.rate = state.rate   // the backend keeps the speed it was given before the load
         fresh.preparation = PlaybackPreparation(stage: .loadingMedia, engine: backend.name, targetSeconds: backend.startCushion?.seconds)
         publish(fresh)
         backend.load(url: item.url, headers: item.headers, startPosition: item.startPosition)
     }
 
     public func play() {
-        wantsPlay = true
+        ask(toPlay: true)
         switch phase {
         case .ended:
             phase = .started
@@ -200,10 +204,30 @@ public final class FallbackEngine: PlaybackEngine, VideoSurfaceProviding {
     }
 
     public func pause() {
-        wantsPlay = false
+        ask(toPlay: false)
         backend.setPaused(true)
         if isHolding { update { _ in } }
     }
+
+    private func ask(toPlay play: Bool) {
+        wantsPlay = play
+        isAcknowledged = isPaused != play
+        if state.outsideRequest != nil { update { $0.outsideRequest = nil } }
+    }
+
+    /// A play or pause the backend reports once it had done what was last asked of it: the system or another control made it.
+    private func noteOutsideRequest(paused: Bool) {
+        guard paused == wantsPlay else {
+            isAcknowledged = true
+            return
+        }
+        guard isAcknowledged, phase == .started else { return }
+        wantsPlay = !paused
+        update { $0.outsideRequest = paused ? .pause : .play }
+    }
+
+    /// mpv unloads the file at its end, and AetherEngine takes no seek or play after it.
+    public var replaysFromEnd: Bool { false }
 
     public func seek(to position: TimeInterval) async {
         let target = max(0, position)
@@ -291,6 +315,7 @@ public final class FallbackEngine: PlaybackEngine, VideoSurfaceProviding {
             update { $0.bufferedUntil = max(0, until) }
         case .paused(let paused):
             isPaused = paused
+            noteOutsideRequest(paused: paused)
         case .buffering(let buffering):
             isBuffering = buffering
         case .tracks(let audio, let subtitles, let selectedAudio, let selectedSubtitle):
@@ -438,7 +463,10 @@ extension FallbackEngine: PictureInPictureProviding {
     public var pictureInPictureLayer: CALayer? { (backend as? PictureInPictureBacking)?.pictureInPictureLayer }
     public func pictureInPictureTimeRange() -> CMTimeRange { (backend as? PictureInPictureBacking)?.pictureInPictureTimeRange() ?? .invalid }
     public var isPictureInPicturePaused: Bool { !state.isPlaying }
-    public func setPictureInPicturePlaying(_ playing: Bool) { if playing { play() } else { pause() } }
+    public func setPictureInPicturePlaying(_ playing: Bool) {
+        if playing { play() } else { pause() }
+        update { $0.outsideRequest = playing ? .play : .pause }
+    }
     public func skipPictureInPicture(by seconds: Double) async { await seek(to: max(0, state.position + seconds)) }
     public func setPictureInPictureActive(_ active: Bool) { (backend as? PictureInPictureBacking)?.setPictureInPictureActive(active) }
 }

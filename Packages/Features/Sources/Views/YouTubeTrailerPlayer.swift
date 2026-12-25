@@ -114,8 +114,9 @@ final class YouTubeTrailerPlayback: NSObject, TrailerPlayback {
         case "error":
             let code = Self.number(message["code"]).map { Int($0) }
             let reason: TrailerPlaybackError = [101, 150, 153].contains(code ?? -1) ? .embeddingRefused : .unplayable
-            if case .ready = playerState {
-                onFinish?(reason)
+            // An error can follow `ready` at once, before the loader has the player: `load` then throws it.
+            if case .ready = playerState, let onFinish {
+                onFinish(reason)
             } else {
                 playerState = .failed(reason)
             }

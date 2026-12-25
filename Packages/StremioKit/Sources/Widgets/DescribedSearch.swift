@@ -117,21 +117,29 @@ extension DescribedSearch {
         search.genres = TMDbDiscoverQuery.genreNames(in: joined)
         for clue in TMDbDiscoverQuery.genreClues {
             guard let genre = clue.movie else { continue }
-            if clue.phrases.contains(where: { phrase in
-                ["no", "not", "without", "excluding", "except"].contains { joined.contains(" \($0) \(phrase) ") }
-            }) {
+            if clue.phrases.contains(where: { isRuledOut($0, in: words) }) {
                 search.excludedGenres.append(genre.name)
                 search.genres.removeAll { $0 == genre.name }
             }
         }
-        if words.contains(where: { ["funny", "hilarious", "comedic"].contains($0) }),
+        if words.indices.contains(where: { ["funny", "hilarious", "comedic"].contains(words[$0]) && !isRuledOut($0, in: words) }),
            !search.genres.contains("Comedy"), !search.excludedGenres.contains("Comedy") {
             search.genres.append("Comedy")
         }
+        var namesDecade = false
         for (index, word) in words.enumerated() {
             if let start = TMDbDiscoverQuery.decadeStart(word) {
-                search.earliestYear = start
-                search.latestYear = start + 9
+                switch words[..<index].last(where: { $0 != "the" }) {
+                case "before", "pre": search.latestYear = start - 1
+                case "after", "post": search.earliestYear = start + 10
+                case "since": search.earliestYear = start
+                default:
+                    // "80s and 90s" is one span.
+                    let earlier = namesDecade ? search.earliestYear : nil, later = namesDecade ? search.latestYear : nil
+                    search.earliestYear = min(start, earlier ?? start)
+                    search.latestYear = max(start + 9, later ?? start + 9)
+                    namesDecade = true
+                }
             } else if let year = Int(word), (1900...2100).contains(year), index > 0 {
                 switch words[index - 1] {
                 case "before", "pre": search.latestYear = year - 1
@@ -144,16 +152,24 @@ extension DescribedSearch {
                 }
             }
         }
+        // A year beside other requirements is the release year ("2023 horror movies"), and two are a span ("comedies 1990-2000"). A year
+        // alone may be a title ("1917").
+        let years = words.compactMap { Int($0) }.filter { (1900...2100).contains($0) }
+        if search.earliestYear == nil, search.latestYear == nil, let first = years.first, let last = years.last, years.count <= 2,
+           first <= last, !search.genres.isEmpty || !search.excludedGenres.isEmpty {
+            (search.earliestYear, search.latestYear) = (first, last)
+        }
         if joined.contains(" great reviews ") || joined.contains(" good reviews ") || joined.contains(" highly rated ")
             || words.contains(where: { ["acclaimed", "masterpiece", "best"].contains($0) }) {
             search.minimumScore = 7.5
         }
-        if joined.contains(" under two hours ") || joined.contains(" under 2 hours ") || joined.contains(" short ") {
-            search.maximumRuntime = 120
-        } else if let index = words.firstIndex(of: "under"), index + 2 < words.count, let minutes = Int(words[index + 1]),
-                  ["minutes", "mins", "min"].contains(words[index + 2]) {
-            search.maximumRuntime = minutes
+        let countWords = ["an": 1, "one": 1, "two": 2, "three": 3]
+        if let index = words.firstIndex(of: "under"), index + 2 < words.count,
+           let count = Int(words[index + 1]) ?? countWords[words[index + 1]], (1...999).contains(count) {
+            if ["minutes", "minute", "mins", "min"].contains(words[index + 2]) { search.maximumRuntime = count }
+            if ["hours", "hour"].contains(words[index + 2]) { search.maximumRuntime = count * 60 }
         }
+        if search.maximumRuntime == nil, words.contains("short") { search.maximumRuntime = 120 }
         // Prioritise the requested story subject over broad tones. TMDb keyword searches
         // for a relationship are much more useful than generic "funny" or "dark" keywords.
         let subjects = words.filter { storyTopics.contains($0) }
@@ -162,6 +178,24 @@ extension DescribedSearch {
             if !output.contains(term) { output.append(term) }
         }.prefix(maxMoods))
         return search
+    }
+
+    /// Whether the text's words name a genre phrase only to rule it out: "no horror", "not too romantic", "without horror or romance".
+    private static func isRuledOut(_ phrase: String, in words: [String]) -> Bool {
+        let wanted = phrase.split(separator: " ").map(String.init)
+        return words.indices.contains { words[$0...].starts(with: wanted) && isRuledOut($0, in: words) }
+    }
+
+    private static func isRuledOut(_ index: Int, in words: [String]) -> Bool {
+        var before = index - 1
+        while before >= 0, ["a", "an", "any", "the", "too", "so", "very", "that", "really"].contains(words[before]) { before -= 1 }
+        guard before >= 0 else { return false }
+        if ["or", "nor"].contains(words[before]), before > 0 {
+            // The phrase before "or" may be two words long ("no science fiction or horror").
+            return isRuledOut(before - 1, in: words)
+                || (before > 1 && ["fiction", "fi"].contains(words[before - 1]) && isRuledOut(before - 2, in: words))
+        }
+        return ["no", "not", "without", "excluding", "except", "nothing", "never", "avoid", "isnt", "arent", "non"].contains(words[before])
     }
 
     private static let descriptionWords: Set<String> = [

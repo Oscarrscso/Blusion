@@ -313,20 +313,20 @@ public struct PlaybackSnapshot: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(downloadID: try container.decodeIfPresent(UUID.self, forKey: .downloadID), version: (try? container.decode(Int.self,
+        self.init(downloadID: try? container.decodeIfPresent(UUID.self, forKey: .downloadID), version: (try? container.decode(Int.self,
             forKey: .version)) ?? PlaybackSnapshot.currentVersion,
                   request: try container.decode(StreamRequest.self, forKey: .request),
                   stream: try container.decode(PlaybackStreamIdentity.self, forKey: .stream),
-                  addonID: try container.decodeIfPresent(String.self, forKey: .addonID),
-                  addonName: try container.decodeIfPresent(String.self, forKey: .addonName),
+                  addonID: try? container.decodeIfPresent(String.self, forKey: .addonID),
+                  addonName: try? container.decodeIfPresent(String.self, forKey: .addonName),
                   position: (try? container.decode(TimeInterval.self, forKey: .position)) ?? 0,
                   duration: try? container.decodeIfPresent(TimeInterval.self, forKey: .duration),
                   wasPaused: (try? container.decode(Bool.self, forKey: .wasPaused)) ?? false,
-                  audioTrack: try container.decodeIfPresent(SnapshotTrack.self, forKey: .audioTrack),
-                  subtitleTrack: try container.decodeIfPresent(SnapshotTrack.self, forKey: .subtitleTrack),
+                  audioTrack: try? container.decodeIfPresent(SnapshotTrack.self, forKey: .audioTrack),
+                  subtitleTrack: try? container.decodeIfPresent(SnapshotTrack.self, forKey: .subtitleTrack),
                   subtitlesOff: (try? container.decode(Bool.self, forKey: .subtitlesOff)) ?? false,
-                  layout: try container.decodeIfPresent(VideoLayout.self, forKey: .layout),
-                  processing: try container.decodeIfPresent(VideoProcessing.self, forKey: .processing),
-                  savedAt: (try container.decodeIfPresent(Date.self, forKey: .savedAt)) ?? Date())
+                  layout: try? container.decodeIfPresent(VideoLayout.self, forKey: .layout),
+                  processing: try? container.decodeIfPresent(VideoProcessing.self, forKey: .processing),
+                  savedAt: (try? container.decode(Date.self, forKey: .savedAt)) ?? Date())
     }
 }

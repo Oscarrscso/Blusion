@@ -12,6 +12,7 @@ extension SearchViewModel {
         tmdbTask?.cancel()
         aiTask?.cancel()
         peopleTask?.cancel()
+        peopleTask = nil
         aiRequestID = UUID()
         activeTerm = nil
     }
@@ -20,6 +21,26 @@ extension SearchViewModel {
         stopWork()
         if phase == .searching { phase = .idle }
         if aiPhase == .searching { aiPhase = .idle }
+    }
+
+    /// Picks up what `cancel()` stopped, when the screen comes back: the search itself, with the chips as they were changed, or only the
+    /// genre checks and people a finished search still had to look up.
+    func resume() {
+        let term = self.term
+        guard !term.isEmpty else { return }
+        let edited = editedPlan
+        if phase == .idle {
+            queryDidChange()
+            if let edited, isDiscovery {
+                editedPlan = edited
+                discovery = edited
+            }
+        } else if aiPhase == .idle {
+            retryAI()
+        } else if phase == .done, aiPhase == .done {
+            resolveGenreFilters(retrying: true)
+            findNamedPeople(discovery?.people.map(\.name) ?? [], term: term)
+        }
     }
 
     /// Marks both searches as running. `keepingResults` leaves what the last words found on screen, each source's results replaced
@@ -99,7 +120,7 @@ extension SearchViewModel {
     /// Call whenever the query changes. Old work is cancelled at once, stale answers are dropped, and the new search is debounced.
     func queryDidChange() {
         let term = self.term
-        if !term.isEmpty, activeTerm == term, phase == .searching || aiPhase == .searching { return }
+        if !term.isEmpty, isRunning(term) { return }
         stopWork()
         guard !term.isEmpty else { reset(); return }
         begin(term, keepingResults: true)
@@ -119,7 +140,7 @@ extension SearchViewModel {
         recentQueries = Self.recording(term, into: recentQueries)
         history.save(recentQueries)
         // Submitting while the same debounced search is already running must not restart expensive on-device inference.
-        if activeTerm == term, phase == .searching || aiPhase == .searching {
+        if isRunning(term) {
             await task?.value
             return
         }
@@ -219,14 +240,17 @@ extension SearchViewModel {
         // The service emits stage updates before and after a batch; avoid re-rendering identical result cards. The last words'
         // titles stay until this search has titles of its own, or has finished.
         if !stale.contains(.described) || !update.items.isEmpty || update.stage == .complete {
-            stale.remove(.described)
+            // The first titles for new words can come before those words are read: what the last ones asked for no longer holds.
+            if stale.remove(.described) != nil, update.plan == nil { discovery = nil }
             if describedItems != update.items { describedItems = update.items }
         }
         if aiStage != update.stage { aiStage = update.stage }
         if aiIssue != update.issue { aiIssue = update.issue }
-        if let plan = update.plan, discovery != plan {
-            discovery = plan
-            namedPeople.removeAll { person in !plan.people.contains { $0.name == person.name } }
+        // Read the same way as the last words, the people may still have to be looked up.
+        if let plan = update.plan, discovery != plan || peopleTask == nil {
+            if discovery != plan { discovery = plan }
+            let isOutdated: (TMDbTitlePerson) -> Bool = { person in !plan.people.contains { $0.name == person.name } }
+            if namedPeople.contains(where: isOutdated) { namedPeople.removeAll(where: isOutdated) }
             findNamedPeople(plan.people.map(\.name), term: term)
         }
     }
@@ -280,13 +304,13 @@ extension SearchViewModel {
         activeTerm = term
         if isPickSearch, let pickPlan {
             // Pick for me asks for what its choices describe, never for titles or people named like its words.
-            searchAI(term, plan: pickPlan)
+            searchAI(term, plan: editedPlan ?? pickPlan)
             if !availabilityLoaded { await refreshAvailability() }
             guard !Task.isCancelled else { return }
             phase = .done
             return
         }
-        searchAI(term)
+        searchAI(term, plan: editedPlan)
         let tmdb = searchTMDb(term)
         if !availabilityLoaded { await refreshAvailability() }
         guard !Task.isCancelled else { return }

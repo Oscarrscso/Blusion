@@ -35,6 +35,8 @@ public enum ContainerSniffer {
             default: return .mp4
             }
         }
+        // QuickTime from before `ftyp`: the file opens with one of its other atoms.
+        if bytes.count >= 8, ["moov", "mdat", "wide", "free", "skip"].contains(String(decoding: bytes[4..<8], as: UTF8.self)) { return .mov }
         // Matroska / WebM: EBML header.
         if bytes.starts(with: [0x1A, 0x45, 0xDF, 0xA3]) {
             let head = String(decoding: bytes.prefix(64), as: UTF8.self).lowercased()
@@ -53,6 +55,8 @@ public enum ContainerSniffer {
         if bytes.starts(with: Array("ID3".utf8)) || (bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0) { return .mp3 }
         // MPEG-TS: sync byte 0x47 every 188 bytes.
         if bytes.count >= 377, bytes[0] == 0x47, bytes[188] == 0x47, bytes[376] == 0x47 { return .mpegTS }
+        // Blu-ray's M2TS: the same packets, each after a 4-byte timestamp.
+        if bytes.count >= 389, bytes[4] == 0x47, bytes[196] == 0x47, bytes[388] == 0x47 { return .mpegTS }
         return nil
     }
 

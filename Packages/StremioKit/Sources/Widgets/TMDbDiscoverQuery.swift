@@ -301,9 +301,12 @@ public struct TMDbDiscoverQuery: Sendable, Codable, Equatable, Hashable {
     }
 
     /// The release dates as "yyyy-MM-dd" strings in the calendar's time zone, either bound nil when open. Explicit dates win over the
-    /// period; with neither, the newest ordering stops at today so titles not yet out are left out.
-    public func dateRange(today: Date, calendar: Calendar) -> (from: String?, to: String?) {
+    /// period; with neither, the newest ordering stops at today so titles not yet out are left out. TMDb's dates are Gregorian, so only
+    /// the time zone is taken from `calendar`: on a device set to the Buddhist calendar, 2026 is 2569.
+    public func dateRange(today: Date, calendar deviceCalendar: Calendar) -> (from: String?, to: String?) {
         if releasedFrom != nil || releasedTo != nil { return (releasedFrom, releasedTo) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = deviceCalendar.timeZone
         let todayText = Self.isoDate(today, calendar: calendar)
         guard let period else { return ordering == .newest ? (nil, todayText) : (nil, nil) }
         let year = calendar.component(.year, from: today)

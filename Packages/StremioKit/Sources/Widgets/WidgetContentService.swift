@@ -67,9 +67,21 @@ public final class WidgetContentService: Sendable {
     /// Items of one source. Addon pages share display limits; Trakt pages keep their server limit.
     /// `cacheTTL` is in seconds; 0 bypasses saved pages. A loaded first page replaces the source's snapshot.
     public func items(for source: WidgetSource, limit: Int = 20, skip: Int = 0, cacheTTL: Int = 3600) async throws -> [MetaPreview] {
-        let page = try await page(for: source, limit: limit, skip: skip, cacheTTL: cacheTTL)
-        if skip == 0, !source.requiresAccount, let snapshots { await snapshots.save(page.items, for: source) }
+        let page = try await page(for: source, limit: limit, skip: skip, cacheTTL: cacheTTL, servesRest: false)
+        if skip == 0, !source.requiresAccount, let snapshots {
+            let isPart = page.hasMore || page.items.count >= limit
+            let known = isPart ? await snapshots.items(for: source) ?? [] : []
+            await snapshots.save(Self.extending(page.items, with: known), for: source)
+        }
         return page.items
+    }
+
+    /// `items`, then the titles of `known` they lack, up to as many as `known` has. A spotlight or a widget's card asks for a few titles of
+    /// a source a row shows more of, and must not leave the row only those few for its next launch.
+    private static func extending(_ items: [MetaPreview], with known: [MetaPreview]) -> [MetaPreview] {
+        guard known.count > items.count else { return items }
+        let shown = Set(items.map(\.identity))
+        return items + known.filter { !shown.contains($0.identity) }.prefix(known.count - items.count)
     }
 
     public struct Page: Sendable {
@@ -79,8 +91,14 @@ public final class WidgetContentService: Sendable {
         public let hasMore: Bool
     }
 
-    /// Filtered items and their raw cursor travel together, so rejected titles never corrupt the next page.
+    /// Filtered items and their raw cursor travel together, so rejected titles never corrupt the next page. An addon can answer with more
+    /// titles than `limit`: the pages after it are that answer's rest, and only then is the addon asked for more. Asked for a skip inside
+    /// a page it already sent, an addon with fixed pages sends that page again, and a catalog that cannot page sends nothing.
     public func page(for source: WidgetSource, limit: Int = 20, skip: Int = 0, cacheTTL: Int = 3600) async throws -> Page {
+        try await page(for: source, limit: limit, skip: skip, cacheTTL: cacheTTL, servesRest: true)
+    }
+
+    private func page(for source: WidgetSource, limit: Int, skip: Int, cacheTTL: Int, servesRest: Bool) async throws -> Page {
         var offset = max(0, skip)
         guard limit > 0 else { return Page(items: [], nextSkip: offset, hasMore: false) }
         let required: [String]
@@ -103,12 +121,22 @@ public final class WidgetContentService: Sendable {
             canPage = true
         }
         var seen = Set<String>()
+        var emptied = 0
+        var unread = 0
         while true {
             try Task.checkCancellation()
-            let raw = try await rawItems(for: source, limit: limit, skip: offset, cacheTTL: cacheTTL)
+            let answer = try await rawItems(for: source, limit: limit, skip: offset, cacheTTL: cacheTTL, servesRest: servesRest)
+            let raw = answer.items
+            // A page of a Trakt list can hold only people, episodes or titles without an IMDb id; the ones after it may not.
+            if raw.isEmpty, answer.hadEntries, emptied < Self.emptiedPagesInARow {
+                emptied += 1
+                offset += limit
+                continue
+            }
             guard !raw.isEmpty else { return Page(items: [], nextSkip: offset, hasMore: false) }
             let fresh = raw.filter { seen.insert($0.identity).inserted }
-            offset += source.usesTrakt ? limit : raw.count
+            // Trakt's and TMDb's skip counts the entries left out for having no IMDb id, which `raw` lacks.
+            offset += source.countsEntriesLeftOut ? limit : raw.count
             guard !fresh.isEmpty else { return Page(items: [], nextSkip: offset, hasMore: false) }
             let titles = fresh.filter { !$0.hasReleaseFilename }
             let resolved = required.isEmpty && excluded.isEmpty ? titles : await browse.resolvingGenres(in: titles)
@@ -122,21 +150,36 @@ public final class WidgetContentService: Sendable {
                 copy.genres = MediaGenres.leading(required, in: item.genres)
                 return copy
             }
-            if !kept.isEmpty || !canPage { return Page(items: kept, nextSkip: offset, hasMore: canPage) }
+            var hasMore = canPage
+            if !hasMore, servesRest { hasMore = await cache.rest(of: source, from: offset, at: now()) != nil }
+            if !kept.isEmpty || !hasMore { return Page(items: kept, nextSkip: offset, hasMore: hasMore) }
+            // Without an answer from the addon that knows the titles' genres, no page would ever have a title to keep.
+            unread = resolved.filter(\.genres.isEmpty).count * 2 > resolved.count ? unread + 1 : 0
+            if unread == Self.unreadPagesInARow { throw WidgetSourceError.addon(.network("genres")) }
+            emptied += 1
+            if emptied == Self.emptiedPagesInARow { return Page(items: [], nextSkip: offset, hasMore: false) }
         }
     }
 
-    private func rawItems(for source: WidgetSource, limit: Int, skip: Int, cacheTTL: Int) async throws -> [MetaPreview] {
-        guard limit > 0 else { return [] }
+    /// How many pages in a row with nothing to show are read past before the source counts as finished.
+    private static let emptiedPagesInARow = 20
+    /// How many pages in a row whose titles' genres could not be read are asked for before the load fails.
+    private static let unreadPagesInARow = 5
+
+    private func rawItems(for source: WidgetSource, limit: Int, skip: Int, cacheTTL: Int, servesRest: Bool) async throws -> Answer {
+        guard limit > 0 else { return Answer(items: []) }
         let offset = max(skip, 0)
-        if source.requiresAccount { return Array(try await fetch(source, limit: limit, skip: offset).prefix(limit)) }
+        if source.requiresAccount { return try await fetch(source, limit: limit, skip: offset).prefix(limit) }
         let ttl = max(cacheTTL, 0)
+        if servesRest, ttl > 0, offset > 0, let rest = await cache.rest(of: source, from: offset, at: now()) {
+            return Answer(items: Array(rest.prefix(limit)))
+        }
         let items = try await cache.load(source: source, limit: limit, skip: offset, ttl: TimeInterval(ttl), at: now()) { [self] in
             let items = try await fetch(source, limit: limit, skip: offset)
             try Task.checkCancellation()
             return items
         }
-        return Array(items.prefix(limit))
+        return items.prefix(limit)
     }
 
     /// The items most recently loaded for a source, however old, so Home can show them while it loads again. The in-memory cache is
@@ -155,7 +198,9 @@ public final class WidgetContentService: Sendable {
         } else {
             known = await snapshots?.items(for: source)
         }
-        return known.map { Array($0.lazy.filter { !$0.hasReleaseFilename }.prefix(max(limit, 0))) }
+        // An addon can list a title twice, and a row keys its cards by title.
+        var seen = Set<String>()
+        return known.map { Array($0.filter { !$0.hasReleaseFilename && seen.insert($0.identity).inserted }.prefix(max(limit, 0))) }
     }
 
     /// Several sources as one list, for a collection tile. Sources load concurrently and are interleaved round-robin; an item
@@ -223,7 +268,7 @@ public final class WidgetContentService: Sendable {
         await snapshots?.clear()
     }
 
-    private func fetch(_ source: WidgetSource, limit: Int, skip: Int) async throws -> [MetaPreview] {
+    private func fetch(_ source: WidgetSource, limit: Int, skip: Int) async throws -> Answer {
         switch source {
         case .addonCatalog(let reference):
             let addons = await registry.addons
@@ -238,12 +283,12 @@ public final class WidgetContentService: Sendable {
             }
             if skip > 0 {
                 // A catalog that cannot page has nothing beyond its first page.
-                guard match.catalog.supportsSkip else { return [] }
+                guard match.catalog.supportsSkip else { return Answer(items: []) }
                 extras.append(ExtraParam("skip", String(skip)))
             }
             do {
                 let items = try await client.catalog(base: match.addon.baseURL, type: match.catalog.type, id: match.catalog.id, extras: extras)
-                return items
+                return Answer(items: items)
             } catch {
                 throw WidgetSourceError.addon(AddonError.from(error))
             }
@@ -251,8 +296,9 @@ public final class WidgetContentService: Sendable {
             let clientID = await traktClientID()
             guard !clientID.isEmpty else { throw WidgetSourceError.needsTraktClientID }
             do {
-                let items = try await trakt.listItems(list, clientID: clientID, page: skip / limit + 1, limit: limit)
-                return Array(items.prefix(limit))
+                // This service keeps its own pages, so a refresh or an expired page must not be answered from the browser's responses.
+                let page = try await trakt.listPage(list, clientID: clientID, page: skip / limit + 1, limit: limit, refresh: true)
+                return Answer(items: Array(page.items.prefix(limit)), hadEntries: page.entries > 0)
             } catch TraktAccountError.needsSignIn {
                 throw WidgetSourceError.needsTraktSignIn
             } catch {
@@ -262,16 +308,16 @@ public final class WidgetContentService: Sendable {
             let clientID = await traktClientID()
             guard !clientID.isEmpty else { throw WidgetSourceError.needsTraktClientID }
             do {
-                let items = try await trakt.feedItems(feed, clientID: clientID, page: skip / limit + 1, limit: limit)
-                return Array(items.prefix(limit))
+                let page = try await trakt.feedPage(feed, clientID: clientID, page: skip / limit + 1, limit: limit)
+                return Answer(items: Array(page.items.prefix(limit)), hadEntries: page.entries > 0)
             } catch {
                 throw WidgetSourceError.addon(AddonError.from(error))
             }
         case .tmdbDiscover(let query):
             guard let token = await tmdbReadToken() else { throw WidgetSourceError.needsTMDbToken }
             do {
-                return try await TMDbRatings(client: client, readAccessToken: token)
-                    .discoverItems(query, limit: limit, skip: skip, defaultRegion: region(), today: now(), imdb: imdb, judge: ratingJudge)
+                return Answer(items: try await TMDbRatings(client: client, readAccessToken: token)
+                    .discoverItems(query, limit: limit, skip: skip, defaultRegion: region(), today: now(), imdb: imdb, judge: ratingJudge))
             } catch {
                 throw WidgetSourceError.addon(AddonError.from(error))
             }
@@ -306,6 +352,15 @@ public final class WidgetContentService: Sendable {
     }
 }
 
+/// What a source sent for one request.
+private struct Answer: Sendable {
+    var items: [MetaPreview]
+    /// True when it sent entries, even if none of them is a title a row can show.
+    var hadEntries = false
+
+    func prefix(_ limit: Int) -> Answer { Answer(items: Array(items.prefix(limit)), hadEntries: hadEntries) }
+}
+
 /// Pages loaded recently, keyed by source, limit and skip. Each entry expires at the TTL it was stored with.
 private actor WidgetItemCache {
     private struct Key: Hashable {
@@ -315,7 +370,7 @@ private actor WidgetItemCache {
     }
 
     private struct Entry {
-        let items: [MetaPreview]
+        let answer: Answer
         let expiresAt: Date
         let storedAt: Date
     }
@@ -325,21 +380,21 @@ private actor WidgetItemCache {
 
     private var entries: [Key: Entry] = [:]
     private struct Pending {
-        let task: Task<[MetaPreview], Error>
+        let task: Task<Answer, Error>
         var consumers: Set<UUID>
     }
     private var pending: [Key: Pending] = [:]
 
     func load(source: WidgetSource, limit: Int, skip: Int, ttl: TimeInterval, at date: Date,
-              fetch: @escaping @Sendable () async throws -> [MetaPreview]) async throws -> [MetaPreview] {
+              fetch: @escaping @Sendable () async throws -> Answer) async throws -> Answer {
         // An addon's display limit does not change its HTTP request; Trakt's limit does.
         let requestLimit: Int
         if case .addonCatalog = source { requestLimit = 0 } else { requestLimit = limit }
         let key = Key(source: source, limit: requestLimit, skip: skip)
-        if ttl > 0, let entry = entries[key], entry.expiresAt > date { return entry.items }
+        if ttl > 0, let entry = entries[key], entry.expiresAt > date { return entry.answer }
         try Task.checkCancellation()
         let consumer = UUID()
-        let task: Task<[MetaPreview], Error>
+        let task: Task<Answer, Error>
         if var request = pending[key] {
             request.consumers.insert(consumer)
             pending[key] = request
@@ -350,12 +405,12 @@ private actor WidgetItemCache {
         }
         return try await withTaskCancellationHandler {
             defer { releaseConsumer(consumer, for: key) }
-            let items = try await task.value
+            let answer = try await task.value
             try Task.checkCancellation()
             if pending[key]?.task == task, ttl > 0 {
-                store(items, for: source, limit: requestLimit, skip: skip, ttl: ttl, at: date)
+                store(answer, for: source, limit: requestLimit, skip: skip, ttl: ttl, at: date)
             }
-            return items
+            return answer
         } onCancel: {
             Task { await self.releaseConsumer(consumer, for: key) }
         }
@@ -373,12 +428,22 @@ private actor WidgetItemCache {
     func latestFirstPage(for source: WidgetSource) -> [MetaPreview]? {
         entries.filter { $0.key.source == source && $0.key.skip == 0 }
             .max { $0.value.storedAt < $1.value.storedAt }?
-            .value.items
+            .value.answer.items
     }
 
-    func store(_ items: [MetaPreview], for source: WidgetSource, limit: Int, skip: Int, ttl: TimeInterval, at date: Date) {
+    /// What is left from `offset` on of an addon's answer that began before it and is still fresh; nil when none reaches that far.
+    func rest(of source: WidgetSource, from offset: Int, at date: Date) -> [MetaPreview]? {
+        guard case .addonCatalog = source else { return nil }
+        let covering = entries.filter {
+            $0.key.source == source && $0.key.skip < offset && $0.key.skip + $0.value.answer.items.count > offset && $0.value.expiresAt > date
+        }
+        guard let nearest = covering.max(by: { $0.key.skip < $1.key.skip }) else { return nil }
+        return Array(nearest.value.answer.items.dropFirst(offset - nearest.key.skip))
+    }
+
+    func store(_ answer: Answer, for source: WidgetSource, limit: Int, skip: Int, ttl: TimeInterval, at date: Date) {
         let key = Key(source: source, limit: limit, skip: skip)
-        entries[key] = Entry(items: items, expiresAt: date.addingTimeInterval(ttl), storedAt: date)
+        entries[key] = Entry(answer: answer, expiresAt: date.addingTimeInterval(ttl), storedAt: date)
         guard entries.count > Self.capacity else { return }
         // The least recently stored entries go first; the one just stored is never the one removed.
         let oldestFirst = entries.filter { $0.key != key }.sorted { $0.value.storedAt < $1.value.storedAt }
@@ -393,5 +458,13 @@ private actor WidgetItemCache {
         pending.removeAll()
         for task in tasks { task.cancel() }
         if waitForPending { for task in tasks { _ = await task.result } }
+    }
+}
+
+private extension WidgetSource {
+    /// Whether the source's `skip` counts entries it does not send on, so a page moves it by the whole limit.
+    var countsEntriesLeftOut: Bool {
+        if case .tmdbDiscover = self { return true }
+        return usesTrakt
     }
 }

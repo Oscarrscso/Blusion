@@ -38,6 +38,15 @@ extension PlayerViewModel {
         lastSnapshotRefresh = current
         guard var snapshot = await snapshotStore.load(), snapshot.request.identity == plan.request.identity else { return }
         guard !isPrivateSession(), lifecycle == .live, !Task.isCancelled else { return }
+        // Another stream of the plan took over, by choice or because the first failed: that one is the session's now.
+        let index = currentStreamIndex
+        if index != sessionStreamIndex, snapshot.downloadID == nil, plan.candidates.indices.contains(index),
+           let identity = PlaybackStreamIdentity(candidate: plan.candidates[index]) {
+            sessionStreamIndex = index
+            snapshot.stream = identity
+            snapshot.addonID = nil
+            snapshot.addonName = plan.candidates[index].addonName
+        }
         snapshot.apply(saveState)
         try? await snapshotStore.save(snapshot)
     }
@@ -110,6 +119,9 @@ extension PlayerViewModel {
                 automaticChoice = nil
                 Task { [weak self] in await self?.apply(.embedded(track.id)) }
                 restored.subtitleTrack = nil
+            } else if !pick.isExternal, state.audioTracks.isEmpty, embeddedSubtitleTracks.isEmpty {
+                // The engine has not listed the file's own tracks yet: a file from an addon must not stand in for one of them.
+                applied = false
             } else if let option = Self.option(pick, in: subtitleOptions) {
                 userChoseSubtitle = true
                 automaticChoice = nil

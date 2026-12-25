@@ -86,10 +86,10 @@ struct RootView: View {
     /// Brings Spotlight up to date with the saved library once Home's rows are in, so it holds up neither them nor the splash. UI tests have
     /// no index.
     private func reindexLibrary() {
-        guard let library = environment.services.library as? SpotlightIndexingLibrary else { return }
+        guard let spotlight = environment.spotlight else { return }
         Task(priority: .utility) {
             await HomeStartup.shared.waitUntilSettled()
-            await library.reindex()
+            await spotlight.reindex()
         }
     }
 

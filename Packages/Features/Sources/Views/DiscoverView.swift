@@ -169,7 +169,8 @@ struct DiscoverView: View {
         if model.visibleItems.isEmpty, !model.items.isEmpty {
             // Keep reading when the loaded titles do not match the local filters.
             EmptyStateView("No titles match", systemImage: "line.3.horizontal.decrease.circle", message: "Try removing a filter.")
-                .task(id: model.items.count) { if model.canLoadMore { await model.loadMore() } }
+                // Not cancelled when a filter is taken off while it loads: the titles being read would be lost.
+                .task(id: model.items.count) { if model.canLoadMore { await Task { await model.loadMore() }.value } }
         }
         switch model.state {
         case .idle, .loadingFirstPage:

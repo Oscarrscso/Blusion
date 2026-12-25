@@ -29,6 +29,9 @@ public final class AVEngine: PlaybackEngine {
     /// Distinguishes "ready, never played" (.ready) from "paused by the user" (.paused).
     private var hasPlayed = false
     private var pendingStart: TimeInterval = 0
+    /// Seeks AVPlayer has not finished: until then its clock still shows where it was.
+    private var seeksUnderWay = 0
+    private var latestSeek = 0
     private var generation = 0
     /// What the tracks' format descriptions say, read once per item for the statistics panel.
     private var mediaInfo = MediaInfo()
@@ -66,11 +69,13 @@ public final class AVEngine: PlaybackEngine {
     public func load(_ item: PlaybackItem) {
         teardownItem()
         generation += 1
+        seeksUnderWay = 0   // a seek in the last item no longer reports back
         isItemReady = false
         hasPlayed = false
         pendingStart = item.startPosition
         var fresh = PlaybackState()
         fresh.status = .loading
+        fresh.rate = state.rate   // the player keeps the speed it was given before the load
         // AVPlayer exposes item loading, but no separate redirect/connection checkpoints or fixed startup-buffer target.
         fresh.preparation = PlaybackPreparation(stage: .loadingMedia, engine: "AVPlayer")
         publish(fresh)
@@ -86,6 +91,7 @@ public final class AVEngine: PlaybackEngine {
 
     public func play() {
         wantsPlay = true
+        if state.outsideRequest != nil { update { $0.outsideRequest = nil } }
         activateAudioSession()
         if state.status == .ended {
             // Replay from the start.
@@ -105,7 +111,19 @@ public final class AVEngine: PlaybackEngine {
 
     public func pause() {
         wantsPlay = false
+        wasPlayingBeforeInterruption = false   // a pause during a call stands when the call ends
+        if state.outsideRequest != nil { update { $0.outsideRequest = nil } }
         player.pause()
+        refreshStatus()
+    }
+
+    /// Something other than `play()` and `pause()` started or stopped the player.
+    private func noteOutsideRequest(_ request: PlaybackState.OutsideRequest) {
+        wantsPlay = request == .play
+        update {
+            $0.outsideRequest = request
+            if request == .pause, $0.status == .playing || $0.status == .buffering { $0.status = .paused }
+        }
         refreshStatus()
     }
 
@@ -115,9 +133,26 @@ public final class AVEngine: PlaybackEngine {
             update { $0.status = .paused }
             refreshStatus()
         }
-        let time = CMTime(seconds: max(0, position), preferredTimescale: 600)
-        _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-        update { $0.position = max(0, position) }
+        let target = max(0, position)
+        guard playerItem != nil else { return }
+        // Known at once, so a second skip counts from where the first one goes.
+        update { $0.position = target }
+        // AVPlayer drops a seek made before the item is ready: it starts there instead.
+        guard isItemReady else {
+            pendingStart = target
+            return
+        }
+        latestSeek += 1
+        let (seek, load) = (latestSeek, generation)
+        seeksUnderWay += 1
+        let time = CMTime(seconds: target, preferredTimescale: 600)
+        let landed = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        guard load == generation else { return }
+        seeksUnderWay -= 1
+        // A newer seek replaced this one, or it could not be made: then the picture is still where it was.
+        guard seek == latestSeek, !landed else { return }
+        let current = player.currentTime().seconds
+        if current.isFinite { update { $0.position = max(0, current) } }
     }
 
     public func setRate(_ rate: Float) {
@@ -228,6 +263,7 @@ public final class AVEngine: PlaybackEngine {
         observations = []
         tokens.forEach { NotificationCenter.default.removeObserver($0) }
         tokens = []
+        wantsPlay = false
         deactivateAudioSession()
         update { $0.status = .idle }
         broadcaster.finish()
@@ -282,6 +318,7 @@ public final class AVEngine: PlaybackEngine {
     }
 
     private func fail(_ error: Error?) {
+        guard playerItem != nil else { return }
         update { $0.status = .failed(AVEngine.failure(from: error)) }
     }
 
@@ -317,6 +354,15 @@ public final class AVEngine: PlaybackEngine {
         observations.append(player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.refreshStatus() }
         })
+        // The Picture in Picture window and an AirPlay remote play and pause the player itself, and it pauses itself in the background.
+        tokens.append(NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: player, queue: .main) { [weak self] note in
+            let reason = note.userInfo?.values.lazy.compactMap { $0 as? AVPlayer.RateDidChangeReason }.first
+            MainActor.assumeIsolated {
+                guard let self, reason == .setRateCalled || reason == .appBackgrounded, self.playerItem != nil, self.isItemReady,
+                      self.state.failure == nil, self.state.status != .ended, (self.player.rate != 0) != self.wantsPlay else { return }
+                self.noteOutsideRequest(self.player.rate != 0 ? .play : .pause)
+            }
+        })
     }
 
     private func observeItem(_ item: AVPlayerItem) {
@@ -347,7 +393,11 @@ public final class AVEngine: PlaybackEngine {
             MainActor.assumeIsolated { self?.fail(error) }
         })
         itemTokens.append(center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.update { $0.status = .buffering } }
+            MainActor.assumeIsolated {
+                // Paused, ended or failed since: the stall no longer matters.
+                guard let self, self.wantsPlay, self.state.status == .playing else { return }
+                self.update { $0.status = .buffering }
+            }
         })
     }
 
@@ -375,6 +425,8 @@ public final class AVEngine: PlaybackEngine {
             if pendingStart > 0 {
                 let start = pendingStart
                 pendingStart = 0
+                // Before the seek runs, or a start that plays its first instant from 0 is saved as progress at 0.
+                update { $0.position = start }
                 Task { await self.seek(to: start) }
             }
             loadTracks(of: item.asset)
@@ -389,7 +441,7 @@ public final class AVEngine: PlaybackEngine {
     }
 
     private func tick(_ time: CMTime) {
-        guard let item = playerItem, isItemReady else { return }
+        guard let item = playerItem, isItemReady, seeksUnderWay == 0 else { return }
         let position = time.seconds
         guard position.isFinite else { return }
         // The range at the playhead: after a seek, a later disjoint range says nothing about what plays next.
@@ -407,17 +459,23 @@ public final class AVEngine: PlaybackEngine {
 
     private func refreshPreparationBuffer() {
         guard let item = playerItem else { return }
-        let position = item.currentTime().seconds
+        let position = seeksUnderWay > 0 ? state.position : item.currentTime().seconds
         guard position.isFinite else { return }
         // A later disjoint range cannot fill a gap at the playhead.
         let end = item.loadedTimeRanges.map(\.timeRangeValue).first {
             $0.start.seconds <= position + 0.1 && $0.end.seconds > position
         }?.end.seconds
         let ahead = end.flatMap { $0.isFinite ? max(0, $0 - position) : nil } ?? 0
-        update { $0.preparation?.bufferedSeconds = ahead }
+        update {
+            $0.preparation?.bufferedSeconds = ahead
+            // The clock stands still in a stall, so this is what says the buffer is filling meanwhile.
+            if isItemReady, let end, end.isFinite { $0.bufferedUntil = end }
+        }
     }
 
     private func didPlayToEnd() {
+        // The player stops itself here: seeking back, or changing the speed, must not count on it still playing.
+        wantsPlay = false
         update {
             if let duration = $0.duration { $0.position = duration }
             $0.status = .ended
@@ -603,7 +661,11 @@ public final class AVEngine: PlaybackEngine {
         })
         tokens.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
-            MainActor.assumeIsolated { if reason == .oldDeviceUnavailable { self?.pause() } }   // headphones unplugged
+            MainActor.assumeIsolated {
+                guard let self, reason == .oldDeviceUnavailable, self.wantsPlay else { return }   // headphones unplugged
+                self.player.pause()
+                self.noteOutsideRequest(.pause)
+            }
         })
         #endif
     }
@@ -614,10 +676,12 @@ public final class AVEngine: PlaybackEngine {
         case .began:
             wasPlayingBeforeInterruption = wantsPlay
             // Not wanted until the interruption ends with a resume, or the paused player reads as buffering and is reloaded as stalled.
-            wantsPlay = false
-            update { if $0.status == .playing || $0.status == .buffering { $0.status = .paused } }
+            if wantsPlay { noteOutsideRequest(.pause) }
         case .ended:
-            if wasPlayingBeforeInterruption, options?.contains(.shouldResume) == true { play() }
+            if wasPlayingBeforeInterruption, options?.contains(.shouldResume) == true {
+                play()
+                update { $0.outsideRequest = .play }
+            }
             wasPlayingBeforeInterruption = false
         default:
             break

@@ -254,6 +254,11 @@ public struct PlaybackState: Sendable, Equatable {
     public var isExternalPlaybackActive = false
     public var chapters: [Chapter] = []
     public var preparation: PlaybackPreparation?
+    /// The last play or pause that did not come through the engine's own `play()` or `pause()`: headphones unplugged, a phone call, the
+    /// Picture in Picture window, an AirPlay remote. nil once those have had the last word.
+    public var outsideRequest: OutsideRequest?
+
+    public enum OutsideRequest: Sendable, Equatable { case play, pause }
 
     public init() {}
 
@@ -325,6 +330,8 @@ public protocol PlaybackEngine: AnyObject {
     func apply(processing: VideoProcessing)
     func apply(subtitleStyle: SubtitleStyle)
     func statistics() -> PlaybackStatistics
+    /// False when the engine lets the media go at its end: playing it again, or seeking back, then needs a new engine.
+    var replaysFromEnd: Bool { get }
 }
 
 public extension PlaybackEngine {
@@ -339,6 +346,7 @@ public extension PlaybackEngine {
     func apply(processing: VideoProcessing) {}
     func apply(subtitleStyle: SubtitleStyle) {}
     func statistics() -> PlaybackStatistics { PlaybackStatistics(engine: String(describing: type(of: self))) }
+    var replaysFromEnd: Bool { true }
 }
 
 /// Fan-out of state changes to any number of `AsyncStream` consumers. Engines own one.

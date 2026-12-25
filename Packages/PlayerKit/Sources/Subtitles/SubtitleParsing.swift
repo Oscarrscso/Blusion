@@ -169,9 +169,10 @@ public enum SubtitleParser {
     }
 
     public static func decode(_ data: Data) -> String? {
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(data: data.dropFirst(3), encoding: .utf8) }
-        if data.starts(with: [0xFF, 0xFE]) { return String(data: data, encoding: .utf16LittleEndian) }
-        if data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16BigEndian) }
+        // The mark is not text: left in, it hides a WebVTT header. After it, one bad byte costs that letter, not the file.
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) { return String(decoding: data.dropFirst(3), as: UTF8.self) }
+        if data.starts(with: [0xFF, 0xFE]) { return String(data: data.dropFirst(2), encoding: .utf16LittleEndian) }
+        if data.starts(with: [0xFE, 0xFF]) { return String(data: data.dropFirst(2), encoding: .utf16BigEndian) }
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1)
     }
 
@@ -208,28 +209,47 @@ public enum SubtitleParser {
         var cues: [SubtitleCue] = []
         for block in normalised.components(separatedBy: "\n\n") {
             let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            guard let timingIndex = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
+            guard let firstTiming = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
             if vtt, let first = lines.first, first.hasPrefix("NOTE") || first.hasPrefix("STYLE") || first.hasPrefix("REGION") { continue }
-            guard let (start, end) = parseTiming(lines[timingIndex]), end >= start else { continue }
-            let body = lines[(timingIndex + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            let cleaned = clean(body)
-            guard !cleaned.isEmpty else { continue }
-            let runs = markupRuns(body)
-            var spans = lineSpans(runs.runs)
-            // The plain text must stay exactly what `clean(_:)` gives. If the markup walk disagrees, keep one plain span.
-            if spans.map(\.text).joined() != cleaned { spans = [SubtitleSpan(text: cleaned)] }
-            var alignment = runs.alignment ?? .bottom
-            if vtt { alignment = vttAlignment(lines[timingIndex], base: alignment) }
-            cues.append(SubtitleCue(start: start, end: end, spans: spans, alignment: alignment))
+            // A file that leaves out the blank line has several cues in one block: each further timing line begins the next.
+            let timings = [firstTiming] + lines.indices.filter { $0 > firstTiming && parseTiming(lines[$0]) != nil }
+            let isNumbered = firstTiming > 0 && isIndex(lines[firstTiming - 1])
+            for (number, timing) in timings.enumerated() {
+                var bodyEnd = lines.endIndex
+                if number + 1 < timings.count {
+                    bodyEnd = timings[number + 1]
+                    if isNumbered, bodyEnd - 1 > timing, isIndex(lines[bodyEnd - 1]) { bodyEnd -= 1 }
+                }
+                if let cue = cue(timing: lines[timing], body: lines[(timing + 1)..<bodyEnd], vtt: vtt) { cues.append(cue) }
+            }
         }
         return cues.sorted { $0.start < $1.start }
+    }
+
+    private static func isIndex(_ line: String) -> Bool {
+        let digits = line.trimmingCharacters(in: .whitespaces)
+        return !digits.isEmpty && digits.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    private static func cue(timing: String, body lines: ArraySlice<String>, vtt: Bool) -> SubtitleCue? {
+        guard let (start, end) = parseTiming(timing), end >= start else { return nil }
+        let body = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = clean(body)
+        guard !cleaned.isEmpty else { return nil }
+        let runs = markupRuns(body)
+        var spans = lineSpans(runs.runs)
+        // The plain text must stay exactly what `clean(_:)` gives. If the markup walk disagrees, keep one plain span.
+        if spans.map(\.text).joined() != cleaned { spans = [SubtitleSpan(text: cleaned)] }
+        var alignment = runs.alignment ?? .bottom
+        if vtt { alignment = vttAlignment(timing, base: alignment) }
+        return SubtitleCue(start: start, end: end, spans: spans, alignment: alignment)
     }
 
     /// `00:00:01,000 --> 00:00:02,000 position:50%`, `01:02.500 --> 01:04.000`
     static func parseTiming(_ line: String) -> (TimeInterval, TimeInterval)? {
         let parts = line.components(separatedBy: "-->")
         guard parts.count == 2, let start = parseTimestamp(parts[0]) else { return nil }
-        let endText = parts[1].trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
+        let endText = parts[1].trimmingCharacters(in: .whitespaces).split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" }).first.map(String.init) ?? ""
         guard let end = parseTimestamp(endText) else { return nil }
         return (start, end)
     }
@@ -253,10 +273,7 @@ public enum SubtitleParser {
         result = result.replacingOccurrences(of: #"\{\\[^}]*\}"#, with: "", options: .regularExpression)
         result = result.replacingOccurrences(of: #"</?[a-zA-Z][^>]*>"#, with: "", options: .regularExpression)
         result = result.replacingOccurrences(of: #"<\d{1,2}:\d{2}[:.]\d{2,3}(\.\d{1,3})?>"#, with: "", options: .regularExpression)
-        for (entity, replacement) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", "")] {
-            result = result.replacingOccurrences(of: entity, with: replacement)
-        }
-        return result.split(separator: "\n", omittingEmptySubsequences: true)
+        return decodeEntities(result).split(separator: "\n", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
@@ -265,6 +282,38 @@ public enum SubtitleParser {
     private static let entityTable: [String: String] = [
         "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&apos;": "'", "&nbsp;": " ", "&lrm;": "", "&rlm;": "",
     ]
+
+    private static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var result = ""
+        var rest = Substring(text)
+        while let start = rest.firstIndex(of: "&") {
+            result += rest[..<start]
+            rest = rest[start...]
+            if let entity = entity(at: rest) {
+                result += entity.text
+                rest = rest[entity.end...]
+            } else {
+                result += "&"
+                rest = rest.dropFirst()
+            }
+        }
+        return result + rest
+    }
+
+    /// The entity `text` opens with, by name or by number (`&#39;`, `&#x27;`), and where the text after it goes on.
+    private static func entity(at text: Substring) -> (text: String, end: Substring.Index)? {
+        guard let close = text.prefix(10).firstIndex(of: ";") else { return nil }
+        let end = text.index(after: close)
+        if let named = entityTable[String(text[..<end])] { return (named, end) }
+        let number = text[..<close].dropFirst()
+        guard number.first == "#" else { return nil }
+        let digits = number.dropFirst()
+        let isHex = digits.first == "x" || digits.first == "X"
+        guard let value = isHex ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits), value >= 32,
+              let scalar = Unicode.Scalar(value) else { return nil }
+        return (String(Character(scalar)), end)
+    }
 
     /// Walks SRT/VTT markup into styled runs. It removes the same tags, blocks and entities as `clean(_:)`, so the runs'
     /// text matches the plain text. `<i>`, `<b>`, `<u>`, `<s>`, `<font color>`, `<c.class>` and `{\i1}`-style blocks style text.
@@ -320,9 +369,9 @@ public enum SubtitleParser {
                     continue
                 }
             }
-            if char == "&", let entity = entityTable.first(where: { body[index...].hasPrefix($0.key) }) {
-                buffer += entity.value
-                index = body.index(index, offsetBy: entity.key.count)
+            if char == "&", let entity = entity(at: body[index...]) {
+                buffer += entity.text
+                index = entity.end
                 continue
             }
             buffer.append(char)

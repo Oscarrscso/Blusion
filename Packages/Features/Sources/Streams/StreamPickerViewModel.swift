@@ -123,13 +123,14 @@ final class StreamPickerViewModel {
         bestToPlay = best?.item
     }
 
-    func load() async {
+    /// `fresh` asks the addons again instead of taking a lookup the title page started.
+    func load(fresh: Bool = false) async {
         loadGeneration += 1
         let generation = loadGeneration
         settings = await services.settings.load()
         waitTarget = settings.autoPlayBestStream || startsAutomaticallyAnyway ? await automaticWaitTarget() : nil
         waitTargetAnsweredAt = nil
-        let (asked, responses) = await services.streams.fetch(request)
+        let (asked, responses) = fresh ? await services.streams.fetchUncached(request) : await services.streams.fetch(request)
         guard !Task.isCancelled, generation == loadGeneration else { return }
         var config = settings.policy(fallbackEngineLinked: services.fallbackEngineLinked, backupEngineLinked: services.aetherEngineLinked,
                                      decodesAV1InHardware: services.decodesAV1InHardware)
@@ -554,18 +555,21 @@ final class StreamPickerViewModel {
 
     /// Plays the stream in Blusion even though it would be handed off, when Blusion itself can play it. nil when it cannot.
     func inAppChoice(for item: RankedStream) -> Choice? {
-        var builtIn = listing.config
-        builtIn.playerPreference = .builtIn
-        let route = PlaybackPolicy.route(for: item.stream, container: item.container, quality: item.quality, config: builtIn)
+        // The streams to fall back on are routed the same way, or a stream that fails has none after it.
+        var builtIn = listing
+        var config = builtIn.config
+        config.playerPreference = .builtIn
+        builtIn.update(config: config)
+        let route = PlaybackPolicy.route(for: item.stream, container: item.container, quality: item.quality, config: config)
         guard route.isPlayable else { return nil }
-        return PlaybackPlan.make(request: request, chosen: item.rerouted(route), from: listing).map(Choice.play)
+        return PlaybackPlan.make(request: request, chosen: item.rerouted(route), from: builtIn).map(Choice.play)
     }
 
     func retry() async {
         cancelLoading()
         sniffTasks = []
         hasLoaded = false
-        await load()
+        await load(fresh: true)
     }
 
     // MARK: details

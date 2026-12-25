@@ -146,15 +146,19 @@ extension WidgetBuilderModel {
 
     // MARK: Saving
 
-    /// Adds a new widget or replaces the saved one. A blank title becomes the automatic one. Does nothing while `canCommit` is false.
-    func commit() async {
-        guard canCommit else { return }
+    /// Adds a new widget or replaces the saved one. A blank title becomes the automatic one. Does nothing, and returns false, while
+    /// `canCommit` is false or once it has been called: a second tap while the first is saving would add the widget twice.
+    @discardableResult
+    func commit() async -> Bool {
+        guard canCommit, !hasCommitted else { return false }
+        hasCommitted = true
         var saved = widget
         if Self.trimmedOrNil(saved.title) == nil { saved.title = autoTitle }
         switch mode {
         case .create: await manager.add(saved)
         case .edit: await manager.update(saved)
         }
+        return true
     }
 
     /// Removes the widget from Home.

@@ -69,7 +69,8 @@ struct SettingsBackupControls: View {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            let imported = try SettingsBackup.decode(data, current: await services.settings.load())
+            let previous = await services.settings.load()
+            let imported = try SettingsBackup.decode(data, current: previous)
             let restored = imported.settings
             _ = await services.settings.update { settings in
                 var value = restored
@@ -87,6 +88,12 @@ struct SettingsBackupControls: View {
             if imported.includesWidgets { await services.widgets.save(imported.widgets) }
             if let shuffle = imported.shuffle { await services.widgetShuffle.save(shuffle) }
             await model.load()
+            // In force now rather than at the next launch, as when they are changed on their own pages.
+            ImagePipeline.shared.setMemoryLevel(OptimisationSettings.pictureMemory())
+            ImagePipeline.shared.setDiskLimit(megabytes: UserDefaults.standard.object(forKey: ImageCachePolicy.diskMegabytesKey) as? Int
+                                              ?? ImageCachePolicy.defaultDiskMegabytes)
+            await ImagePipeline.shared.downloadSlotsChanged()
+            if restored.downloadsAllowCellular != previous.downloadsAllowCellular { await services.downloads?.preferencesChanged() }
             message = imported.skipped == 0 ? "Settings imported." : "Settings imported. Skipped \(imported.skipped) unsupported entries."
         } catch { message = "Could not import settings. \(error.localizedDescription)" }
     }

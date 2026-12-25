@@ -57,6 +57,8 @@ final class PlayerViewModel {
     /// Picture drags keep only the newest target while the engine finishes its current seek.
     var pendingScrubSeek: TimeInterval?
     var scrubSeekTask: Task<Void, Never>?
+    /// Goes up with each move of the timeline, so the end of one drag does not end the next, begun while its seek was still running.
+    var scrubGeneration = 0
     private(set) var settings = PlaybackSettings()
     private(set) var hasFinished = false
     /// A styled (ASS) file the overlay draws simplified; the advanced player would draw its effects.
@@ -107,6 +109,10 @@ final class PlayerViewModel {
     @ObservationIgnored var lastInteraction: Date
     var userChoseSubtitle = false
     var userChoseAudio = false
+    /// An embedded track was on when a new engine took over: engines number tracks their own way, so the choice takes the new engine's id.
+    var renumbersEmbeddedChoice = false
+    /// The OpenSubtitles file being downloaded: a second tap on it must not spend another of the day's downloads.
+    var openSubtitlesDownload: Int?
     /// The choice the defaults made, while the listener has not made one: a better default (an embedded track) may still replace it.
     var automaticChoice: SubtitleChoice?
     /// Goes up with each choice, so a load that returns after a newer choice is dropped.
@@ -146,6 +152,8 @@ final class PlayerViewModel {
     var resumeWasPaused = false
     /// When the snapshot was last refreshed, so playback writes it every few seconds rather than every tick.
     var lastSnapshotRefresh: Date?
+    /// The stream of the plan the saved session names: the first, until another one plays.
+    var sessionStreamIndex = 0
 
     init(plan: PlaybackPlan, services: AppServices, now: @escaping @Sendable () -> Date = Date.init,
                 snapshotStore: (any PlaybackSnapshotStore)? = nil,
@@ -239,7 +247,10 @@ final class PlayerViewModel {
         if let position = pendingResume?.position, position > 0 { resume = position }
         if let position = plan.initialPosition { resume = position }
         if plan.queue != nil, !holding, !isPrivateSession() { await snapshotStore.clear() }
-        guard !isClosed, !Task.isCancelled else { return }
+        guard !isClosed, !Task.isCancelled else {
+            if case .beginning = lifecycle { lifecycle = .idle }
+            return
+        }
         resumeWasPaused = pendingResume?.wasPaused ?? false
         let session = ProgressSession(request: plan.request, previous: previous, store: services.progress)
         session.isRecording = !holding
@@ -258,6 +269,7 @@ final class PlayerViewModel {
             // The film ended mid-hold: it must not carry on at the held speed into whatever plays next.
             self?.endHeldSpeed()
         }
+        coordinator.onReplay = { [weak self] in self?.hasFinished = false }
         coordinator.onCandidateChange = { [weak self] candidate in
             self?.lookUpSubtitles(for: candidate)
         }

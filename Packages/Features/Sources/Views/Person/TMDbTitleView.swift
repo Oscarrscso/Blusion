@@ -38,6 +38,8 @@ struct TMDbTitleView: View {
     }
 
     private func resolve() async {
+        // The view asks again each time it reappears: an open title page stays, whatever that answer would be.
+        if case .ready = phase { return }
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else {
             phase = .unavailable
@@ -45,7 +47,8 @@ struct TMDbTitleView: View {
         }
         let tmdb = TMDbRatings(client: services.client, readAccessToken: token)
         guard let imdbID = try? await tmdb.imdbID(tmdbID: destination.tmdbID, mediaType: destination.mediaType) else {
-            phase = .unavailable
+            // Left while it was looked up: coming back looks it up again.
+            if !Task.isCancelled { phase = .unavailable }
             return
         }
         phase = .ready(MetaPreview(id: imdbID, type: destination.mediaType == "tv" ? "series" : "movie", name: destination.name,

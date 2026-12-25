@@ -72,6 +72,8 @@ public actor TitleMarksCache {
 
     /// A service whose number does not fit is kept as none.
     public func storeStreamer(_ service: TMDbWatchService?, for imdbID: String, checkedAt: Date) {
+        // Before the service is noted: reading the file replaces the whole table of services.
+        loadIfNeeded()
         let number = service.flatMap { UInt16(exactly: $0.id) } ?? 0
         if number != 0, let service { services[number] = service }
         update(imdbID) { entry in

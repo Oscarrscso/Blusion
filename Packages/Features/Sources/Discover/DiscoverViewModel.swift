@@ -70,7 +70,10 @@ final class DiscoverViewModel {
     private var keywordQueries: [TMDbDiscoverQuery]?
     private var keywordSkip = 0
     private var hasMoreKeywords = true
-    private var popularSkip = 0
+    /// How far each kind's popular titles were read. A kind whose page failed is asked for that page again.
+    private var popularSkips: [TMDbDiscoverQuery.Kind: Int] = [:]
+    /// What stopped the window being loaded: nothing it had yet to read is given up, so the next `loadMore()` asks for it again.
+    private var windowError: (any Error)?
 
     init(services: AppServices, shuffle: @escaping ([Seed]) -> [Seed] = { $0.shuffled() }) {
         self.services = services
@@ -120,9 +123,10 @@ final class DiscoverViewModel {
     /// Discover's content types on both platforms.
     var types: [String] { ["movie", "series"] }
 
-    /// Starts the initial load without touching addon catalogs.
+    /// Starts the initial load without touching addon catalogs. An empty page is asked for again each time it is shown: it may have been
+    /// offline, or without a TMDb token, when it last loaded.
     func loadSources() async {
-        if state == .idle || state == .loadingFirstPage {
+        if state == .idle || state == .loadingFirstPage || items.isEmpty {
             await reload()
         }
     }
@@ -162,7 +166,7 @@ final class DiscoverViewModel {
         keywordQueries = nil
         keywordSkip = 0
         hasMoreKeywords = true
-        popularSkip = 0
+        popularSkips = [:]
 
         let rawToken = await services.settings.load().tmdbReadToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Task.isCancelled, current == generation else { return }
@@ -173,7 +177,8 @@ final class DiscoverViewModel {
 
         state = .loadingFirstPage
         let (pool, known) = await loadLibraryPool(for: selectedType)
-        guard !Task.isCancelled, current == generation else {
+        guard current == generation else { return }
+        guard !Task.isCancelled else {
             state = items.isEmpty ? .idle : .loaded
             return
         }
@@ -248,11 +253,12 @@ final class DiscoverViewModel {
         case "series": kinds = [.series]
         default: kinds = [.movie, .series]
         }
-        let skip = popularSkip
+        let skips = popularSkips
         let outcomes = await withTaskGroup(of: (Int, Result<[MetaPreview], Error>).self,
                                            returning: [(Int, Result<[MetaPreview], Error>)].self) { group in
             for (index, kind) in kinds.enumerated() {
                 let query = TMDbDiscoverQuery(kind: kind, ordering: .popular)
+                let skip = skips[kind, default: 0]
                 group.addTask {
                     do {
                         let page = try await tmdb.discoverItems(query, limit: Self.discoverPageSize, skip: skip, defaultRegion: region)
@@ -273,9 +279,11 @@ final class DiscoverViewModel {
         }
         var pages: [[MetaPreview]] = []
         var firstError: Error?
-        for (_, result) in outcomes {
+        for (index, result) in outcomes {
             switch result {
-            case .success(let page): pages.append(page)
+            case .success(let page):
+                pages.append(page)
+                popularSkips[kinds[index], default: 0] += Self.discoverPageSize
             case .failure(let error): firstError = firstError ?? error
             }
         }
@@ -283,18 +291,18 @@ final class DiscoverViewModel {
             finishWithError(firstError)
             return
         }
-        popularSkip += Self.discoverPageSize
         let merged = Self.interleave(pages).filter { item in
             !libraryIdentities.contains(item.identity) && knownIdentities.insert(item.identity).inserted
         }
         items.append(contentsOf: merged)
-        canLoadMore = !merged.isEmpty
+        canLoadMore = !merged.isEmpty || (firstError != nil && !items.isEmpty)
         state = .loaded
     }
 
     /// Loads the next 24-title window from the current seeds' recommendation pages, resolving IMDb ids six at a time, and tops up from
     /// up to 4 keyword discover pages when the window is still short.
     private func loadSeededWindow(tmdb: TMDbRatings, generation current: Int) async {
+        windowError = nil
         var added: [MetaPreview] = []
         if !overflow.isEmpty {
             let take = min(Self.windowSize, overflow.count)
@@ -311,11 +319,8 @@ final class DiscoverViewModel {
             added.append(contentsOf: resolved)
         }
 
-        var seedError: Error?
-        var anySeedAnswered = !added.isEmpty
-        if added.count < Self.windowSize, !activeSeedIndices.isEmpty {
+        if added.count < Self.windowSize, windowError == nil, !activeSeedIndices.isEmpty {
             let page = recommendationPage
-            recommendationPage += 1
             let pending = activeSeedIndices
             let currentSeeds = seeds
             let outcomes = await withTaskGroup(of: (Int, Result<[TMDbRelatedTitle], Error>).self,
@@ -343,23 +348,16 @@ final class DiscoverViewModel {
 
             var lists: [[TMDbRelatedTitle]] = []
             var nextActive: [Int] = []
-            for (index, outcome) in outcomes {
-                switch outcome {
-                case .success(let list):
-                    anySeedAnswered = true
-                    if !list.isEmpty {
-                        lists.append(list)
-                        nextActive.append(index)
-                    }
-                case .failure(let error):
-                    seedError = seedError ?? error
-                }
+            for case (let index, .success(let list)) in outcomes where !list.isEmpty {
+                lists.append(list)
+                nextActive.append(index)
             }
-            activeSeedIndices = nextActive
-
-            if !anySeedAnswered, let seedError, items.isEmpty, added.isEmpty {
-                finishWithError(seedError)
-                return
+            if let error = Self.failure(of: outcomes.map(\.1)) {
+                // Not one seed answered: the same page is asked for again next time.
+                windowError = error
+            } else {
+                recommendationPage += 1
+                activeSeedIndices = nextActive
             }
 
             for title in Self.interleave(lists) where seenTMDb.insert(title.id).inserted {
@@ -384,8 +382,14 @@ final class DiscoverViewModel {
         }
 
         items.append(contentsOf: added)
+        if added.isEmpty, let windowError {
+            canLoadMore = !items.isEmpty
+            finishWithError(windowError)
+            return
+        }
+        // Keywords not looked up yet are more to load too: a window the recommendations filled exactly has not needed them.
         let hasMoreSeedWork = !overflow.isEmpty || !candidates.isEmpty || !activeSeedIndices.isEmpty
-            || (hasMoreKeywords && !(keywordQueries?.isEmpty ?? true))
+            || (hasMoreKeywords && keywordQueries?.isEmpty != true)
         canLoadMore = !added.isEmpty && hasMoreSeedWork
         state = .loaded
     }
@@ -399,17 +403,27 @@ final class DiscoverViewModel {
             let count = min(Self.imdbBatchSize, candidates.count)
             let batch = Array(candidates.prefix(count))
             candidates.removeFirst(count)
-            let ids = await withTaskGroup(of: (Int, String?).self, returning: [String?].self) { group in
+            let answers = await withTaskGroup(of: (Int, Result<String?, any Error>).self,
+                                              returning: [Result<String?, any Error>].self) { group in
                 for (offset, title) in batch.enumerated() {
                     group.addTask {
-                        (offset, try? await tmdb.imdbID(tmdbID: title.tmdbID, mediaType: title.mediaType))
+                        do { return (offset, .success(try await tmdb.imdbID(tmdbID: title.tmdbID, mediaType: title.mediaType))) } catch {
+                            return (offset, .failure(error))
+                        }
                     }
                 }
-                var resolved = [String?](repeating: nil, count: batch.count)
-                for await (offset, id) in group { resolved[offset] = id }
+                var resolved = [Result<String?, any Error>](repeating: .success(nil), count: batch.count)
+                for await (offset, answer) in group { resolved[offset] = answer }
                 return resolved
             }
             guard current == generation, !Task.isCancelled else { return kept }
+            // Not one title could be looked up: they wait for the next window rather than being lost with every one after them.
+            if let error = Self.failure(of: answers) {
+                candidates.insert(contentsOf: batch, at: 0)
+                windowError = error
+                return kept
+            }
+            let ids = answers.map { try? $0.get() }
             for (title, imdbID) in zip(batch, ids) {
                 guard let imdbID else { continue }
                 let preview = title.preview(imdbID: imdbID)
@@ -429,19 +443,26 @@ final class DiscoverViewModel {
         guard needed > 0, hasMoreKeywords, !seeds.isEmpty else { return [] }
         if keywordQueries == nil {
             let currentSeeds = seeds
-            let lists = await withTaskGroup(of: (Int, [TMDbDiscoverQuery.Named]).self,
-                                            returning: [[TMDbDiscoverQuery.Named]].self) { group in
+            let answers = await withTaskGroup(of: (Int, Result<[TMDbDiscoverQuery.Named], any Error>).self,
+                                              returning: [Result<[TMDbDiscoverQuery.Named], any Error>].self) { group in
                 for (index, seed) in currentSeeds.enumerated() {
                     group.addTask {
-                        let found = (try? await tmdb.titleKeywords(imdbID: seed.id, type: seed.type)) ?? []
-                        return (index, found)
+                        do { return (index, .success(try await tmdb.titleKeywords(imdbID: seed.id, type: seed.type))) } catch {
+                            return (index, .failure(error))
+                        }
                     }
                 }
-                var bySeed = Array(repeating: [TMDbDiscoverQuery.Named](), count: currentSeeds.count)
-                for await (index, list) in group { bySeed[index] = list }
+                var bySeed = [Result<[TMDbDiscoverQuery.Named], any Error>](repeating: .success([]), count: currentSeeds.count)
+                for await (index, answer) in group { bySeed[index] = answer }
                 return bySeed
             }
             guard current == generation, !Task.isCancelled else { return [] }
+            // No answer at all is a failure, not titles without keywords: they are looked up again for the next window.
+            if let error = Self.failure(of: answers) {
+                windowError = windowError ?? error
+                return []
+            }
+            let lists = answers.map { (try? $0.get()) ?? [] }
             var seenKeywords: Set<Int> = []
             var queries: [TMDbDiscoverQuery] = []
             let longest = lists.map(\.count).max() ?? 0
@@ -464,18 +485,28 @@ final class DiscoverViewModel {
 
         let region = Locale.current.region?.identifier ?? "US"
         let skip = keywordSkip
-        let pages = await withTaskGroup(of: (Int, [MetaPreview]).self, returning: [[MetaPreview]].self) { group in
+        let answers = await withTaskGroup(of: (Int, Result<[MetaPreview], any Error>).self,
+                                          returning: [Result<[MetaPreview], any Error>].self) { group in
             for (index, query) in queries.enumerated() {
                 group.addTask {
-                    let items = (try? await tmdb.discoverItems(query, limit: Self.discoverPageSize, skip: skip, defaultRegion: region)) ?? []
-                    return (index, items)
+                    do {
+                        return (index, .success(try await tmdb.discoverItems(query, limit: Self.discoverPageSize, skip: skip,
+                                                                             defaultRegion: region)))
+                    } catch {
+                        return (index, .failure(error))
+                    }
                 }
             }
-            var ordered = Array(repeating: [MetaPreview](), count: queries.count)
-            for await (index, page) in group { ordered[index] = page }
+            var ordered = [Result<[MetaPreview], any Error>](repeating: .success([]), count: queries.count)
+            for await (index, answer) in group { ordered[index] = answer }
             return ordered
         }
         guard current == generation, !Task.isCancelled else { return [] }
+        if let error = Self.failure(of: answers) {
+            windowError = windowError ?? error
+            return []
+        }
+        let pages = answers.map { (try? $0.get()) ?? [] }
         keywordSkip += Self.discoverPageSize
         let interleaved = Self.interleave(pages)
         if interleaved.isEmpty {
@@ -501,6 +532,16 @@ final class DiscoverViewModel {
         } else {
             state = items.isEmpty ? .failed(addonError) : .loaded
         }
+    }
+
+    /// The first error when every request failed; nil when any of them answered, or none was made.
+    private static func failure<Value>(of answers: [Result<Value, any Error>]) -> (any Error)? {
+        var first: (any Error)?
+        for answer in answers {
+            guard case .failure(let error) = answer else { return nil }
+            first = first ?? error
+        }
+        return first
     }
 
     private static func interleave<Element>(_ lists: [[Element]]) -> [Element] {

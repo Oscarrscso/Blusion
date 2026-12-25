@@ -28,6 +28,8 @@ final class DetailViewModel {
     var isLoading = true
     /// True when no addon returned `meta` and Detail is built from the catalog preview alone.
     var isFallback = false
+    /// Set once an addon's own details have shown, so a later load that finds none keeps them.
+    @ObservationIgnored var hasFullDetails = false
     var selectedSeason: Int?
     var isInLibrary = false
     /// Goes up each time the page reads in what it shows (the details, library membership, watched marks) rather than the user changing it
@@ -80,6 +82,8 @@ final class DetailViewModel {
     var isSummarizingReviews = false
     var reviewSummaryError: String?
     @ObservationIgnored var reviewSummaryRequest = UUID()
+    /// The reviews and the summary model `reviewConsensus` belongs to.
+    @ObservationIgnored var reviewsKey: ReviewConsensusReader.CacheKey?
     /// The YouTube trailers and teasers TMDb lists for the title. Empty until TMDb answers, or when no read token is saved.
     var tmdbVideos: [TMDbVideo] = []
     /// The title's preview from Apple's iTunes store: a direct file the app plays. Nil until the search answers, or when the store has none.
@@ -227,7 +231,8 @@ final class DetailViewModel {
     var isSeries: Bool { detail.type == "series" || !detail.videos.isEmpty }
 
     var seasons: [Int] { detail.seasons }
-    var episodes: [Video] { selectedSeason.map { detail.episodes(inSeason: $0) } ?? [] }
+    /// The selected season's episodes, or those the addon gave no season when that is all it lists.
+    var episodes: [Video] { selectedSeason.map { detail.episodes(inSeason: $0) } ?? detail.videos.filter { $0.season == nil } }
 
     /// What "Play" asks addons for: the movie itself.
     var movieRequest: StreamRequest { StreamRequest(movie: detail.preview.type.isEmpty ? preview : detail.preview) }

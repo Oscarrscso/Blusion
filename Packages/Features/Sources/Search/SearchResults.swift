@@ -79,10 +79,11 @@ enum SearchResults {
         return text.split(whereSeparator: { !$0.isNumber }).first(where: { $0.count == 4 }).flatMap { Int($0) }
     }
 
-    /// Lower case, accents and apostrophes dropped, everything but letters and digits a single space.
+    /// Lower case, accents and apostrophes dropped, "&" read as "and" ("fast and furious" is Fast & Furious), everything but letters and
+    /// digits a single space. The same in every language: Turkish folds "I" to "ı", which matched no "i" typed.
     static func normalised(_ text: String) -> String {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .filter { $0 != "'" && $0 != "’" }
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .filter { $0 != "'" && $0 != "’" }.replacingOccurrences(of: "&", with: " and ")
         return folded.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     }
 
@@ -231,8 +232,11 @@ enum SearchResults {
         }.map(\.item)
     }
 
-    /// People whose names answer the words, best first, then in the order given.
+    /// People whose names answer the words, best first, then in the order given. TMDb gives names in Latin letters, so words in another
+    /// script ("宮崎駿") cannot be compared with them: TMDb's own answer stands.
     static func ranked(_ people: [TMDbTitlePerson], query: String) -> [TMDbTitlePerson] {
+        let letters = query.unicodeScalars.filter(\.properties.isAlphabetic)
+        if !letters.isEmpty, letters.allSatisfy({ $0.value > 0x24F && !(0x1E00...0x1EFF).contains($0.value) }) { return people }
         let scored: [(index: Int, person: TMDbTitlePerson, relevance: Int)] = people.enumerated().map { index, person in
             (index: index, person: person, relevance: relevance(person.name, query: query))
         }

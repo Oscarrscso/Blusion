@@ -74,17 +74,19 @@ protocol ReviewSummarizing: Sendable {
 enum ReviewConsensusReader {
     struct CacheKey: Hashable {
         var fingerprint: Int
+        var model: ReviewSummaryModel
     }
 
     /// The process-local fingerprint includes full contents, without retaining every review body in the session cache.
-    static func key(for reviews: [TMDbReview]) -> CacheKey {
+    /// Each summary model has its own lines.
+    static func key(for reviews: [TMDbReview], model: ReviewSummaryModel = .selected) -> CacheKey {
         var hasher = Hasher()
         hasher.combine(reviews.count)
         for review in reviews {
             hasher.combine(review.id)
             hasher.combine(review.content)
         }
-        return CacheKey(fingerprint: hasher.finalize())
+        return CacheKey(fingerprint: hasher.finalize(), model: model)
     }
 
     @MainActor static var cache: [CacheKey: String] = [:]

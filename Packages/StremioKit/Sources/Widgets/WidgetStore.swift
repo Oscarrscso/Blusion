@@ -119,9 +119,26 @@ public final class DefaultsWidgetStore: WidgetStore, @unchecked Sendable {
 
     public func load() async -> [HomeWidget]? {
         guard let envelope = readEnvelope() else { return nil }
-        return envelope.widgets.compactMap { entry -> HomeWidget? in
+        let widgets = envelope.widgets.compactMap { entry -> HomeWidget? in
             guard case .widget(let widget) = entry else { return nil }
             return widget.readingSavedTMDbFilters().withUniqueTileIDs()
+        }
+        return Self.withUniqueIDs(widgets)
+    }
+
+    /// The widgets with every id unique, as `withUniqueIDs()` does for tiles: Home and the widgets page find a widget by its id, so a
+    /// layout stored with a repeat (edited by hand, or written by an older build) would lose or crash on one of the two.
+    private static func withUniqueIDs(_ widgets: [HomeWidget]) -> [HomeWidget] {
+        var taken = Set(widgets.map(\.id))
+        var seen = Set<String>()
+        return widgets.map { original in
+            var widget = original
+            if !seen.insert(widget.id).inserted {
+                var number = 2
+                while !taken.insert("\(original.id)-\(number)").inserted { number += 1 }
+                widget.id = "\(original.id)-\(number)"
+            }
+            return widget
         }
     }
 

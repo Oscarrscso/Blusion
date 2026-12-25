@@ -121,7 +121,8 @@ extension AISearchPlan {
         var chips: [SearchChip] = []
         func add(_ kind: SearchChip.Kind, _ title: String) { chips.append(SearchChip(kind: kind, title: title)) }
         if let kind = filters.kind { add(.kind, kind == .movie ? "Movies" : "Series") }
-        for person in people { add(.person(person.name), person.name) }
+        // Someone named in two roles is one chip: removing it removes both.
+        for person in people where !chips.contains(where: { $0.kind == .person(person.name) }) { add(.person(person.name), person.name) }
         for title in referenceTitles { add(.similar(title), "Like \(title)") }
         for genre in filters.genres { add(.genre(genre), genre) }
         for genre in filters.excludedGenres { add(.excludedGenre(genre), "No \(genre)") }

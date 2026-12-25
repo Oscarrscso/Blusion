@@ -353,6 +353,10 @@ public final class MPVBackend: FallbackBackend {
     private var dolbyVisionProfile: Int?
     private var downloads: [Task<Void, Never>] = []
     private var temporaryFiles: [URL] = []
+    /// Goes up with each subtitle choice, so a file that arrives after a newer one joins the list without being shown.
+    private var subtitleChoice = 0
+    private var audioSessionTokens: [any NSObjectProtocol] = []
+    private var resumesAfterInterruption = false
     #if targetEnvironment(macCatalyst)
     private var nativeAudio: NativeDolbyAudio?
     private var nativeAudioIndex: Int?
@@ -384,6 +388,41 @@ public final class MPVBackend: FallbackBackend {
         Self.activateAudioSession()
         setUp()
         host.onResize = { [weak self] in self?.applyGeometry() }
+        observeAudioSession()
+    }
+
+    /// mpv neither pauses for a call nor when headphones are unplugged, as AVPlayer does.
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+        audioSessionTokens.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt).map(AVAudioSession.InterruptionOptions.init(rawValue:))
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if type == .began, self.isPlaying {
+                    self.setPaused(true)
+                    self.resumesAfterInterruption = true
+                } else if type == .ended, self.resumesAfterInterruption {
+                    self.resumesAfterInterruption = false
+                    if options?.contains(.shouldResume) == true { self.setPaused(false) }
+                }
+            }
+        })
+        audioSessionTokens.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            MainActor.assumeIsolated {
+                guard let self, reason == .oldDeviceUnavailable, self.isPlaying else { return }
+                self.setPaused(true)
+            }
+        })
+    }
+
+    private var isPlaying: Bool {
+        #if targetEnvironment(macCatalyst)
+        return !wantsPaused
+        #else
+        return handle.map { !MPVProperties(handle: $0).flag("pause") } ?? false
+        #endif
     }
 
     public func makeEventStream() -> AsyncStream<FallbackEvent> { events }
@@ -495,6 +534,7 @@ public final class MPVBackend: FallbackBackend {
     public func setPaused(_ paused: Bool) {
         // Activated whenever playback starts, as AVEngine does: the engine this one replaced deactivates the shared session as it shuts down.
         if !paused { Self.activateAudioSession() }
+        resumesAfterInterruption = false   // a pause during a call stands when the call ends
         #if targetEnvironment(macCatalyst)
         wantsPaused = paused
         if let nativeAudio {
@@ -511,18 +551,18 @@ public final class MPVBackend: FallbackBackend {
     public func seek(to position: TimeInterval) async {
         #if targetEnvironment(macCatalyst)
         let hadNativeAudio = nativeAudio != nil
-        if hadNativeAudio { set("pause", "yes"); stopNativeAudio() }
+        if hadNativeAudio { set("pause", "yes") }
         #endif
         command(["seek", String(position), "absolute+exact"])
         #if targetEnvironment(macCatalyst)
-        if hadNativeAudio { updateNativeAudio(position: position) }
+        if hadNativeAudio { restartNativeAudio(position: position) }
         #endif
     }
 
     public func setRate(_ rate: Float) {
         #if targetEnvironment(macCatalyst)
         playbackRate = rate
-        if rate != 1 { stopNativeAudio(); set("pause", wantsPaused ? "yes" : "no") }
+        if rate != 1 { returnToOwnAudio() }
         #endif
         set("speed", String(rate))
         #if targetEnvironment(macCatalyst)
@@ -553,13 +593,14 @@ public final class MPVBackend: FallbackBackend {
 
     public func selectAudio(id: String?) {
         #if targetEnvironment(macCatalyst)
-        stopNativeAudio()
+        returnToOwnAudio()
         failedNativeAudioIndex = nil
         #endif
         set("aid", id.flatMap { Int($0.dropFirst()) }.map(String.init) ?? "no")
     }
 
     public func selectSubtitle(id: String?) {
+        subtitleChoice += 1
         set("sid", id.flatMap { Int($0.dropFirst()) }.map(String.init) ?? "no")
     }
 
@@ -568,7 +609,7 @@ public final class MPVBackend: FallbackBackend {
     public func setAudioDelay(_ seconds: TimeInterval) {
         #if targetEnvironment(macCatalyst)
         audioDelay = seconds
-        if nativeAudio != nil { stopNativeAudio(); updateNativeAudio() }
+        if nativeAudio != nil { restartNativeAudio() }
         #endif
         set("audio-delay", String(seconds))
     }
@@ -578,6 +619,8 @@ public final class MPVBackend: FallbackBackend {
     public func addSubtitle(_ subtitle: ExternalSubtitle) {
         let title = subtitle.title
         let language = subtitle.language ?? ""
+        subtitleChoice += 1
+        let choice = subtitleChoice
         if subtitle.url.isFileURL {
             command(["sub-add", subtitle.url.path, "select", title, language])
             return
@@ -585,7 +628,7 @@ public final class MPVBackend: FallbackBackend {
         let task = Task { [weak self] in
             guard let file = await Self.download(subtitle), !Task.isCancelled, let self else { return }
             self.temporaryFiles.append(file)
-            self.command(["sub-add", file.path, "select", title, language])
+            self.command(["sub-add", file.path, self.subtitleChoice == choice ? "select" : "auto", title, language])
         }
         downloads.append(task)
     }
@@ -752,6 +795,8 @@ public final class MPVBackend: FallbackBackend {
     }
 
     public func shutdown() {
+        audioSessionTokens.forEach { NotificationCenter.default.removeObserver($0) }
+        audioSessionTokens = []
         #if targetEnvironment(macCatalyst)
         sourceURL = nil
         stopNativeAudio()
@@ -780,7 +825,7 @@ public final class MPVBackend: FallbackBackend {
         guard playbackRate == 1, read.string("current-tracks/audio/codec") == "eac3",
               read.flag("current-tracks/audio/external") == false,
               let index = read.int("aid"), index != failedNativeAudioIndex else {
-            if nativeAudio != nil { stopNativeAudio(); set("pause", wantsPaused ? "yes" : "no") }
+            returnToOwnAudio()
             return
         }
         if nativeAudioIndex == index, let nativeAudio {
@@ -792,7 +837,7 @@ public final class MPVBackend: FallbackBackend {
         }
         guard let ordinal = audioTracks.firstIndex(where: { read.int("track-list/\($0)/id") == index }) else { return }
         let ffIndex = read.int("current-tracks/audio/ff-index").flatMap { $0 >= 0 ? $0 : nil }
-        stopNativeAudio()
+        dropNativeAudio()
         nativeAudioIndex = index
         pump?.setNativeAudioActive(true)
         let generation = nativeAudioGeneration
@@ -811,11 +856,7 @@ public final class MPVBackend: FallbackBackend {
         }, onFailure: { [weak self] in
             guard let self, self.nativeAudioGeneration == generation else { return }
             self.failedNativeAudioIndex = index
-            self.stopNativeAudio()
-            self.set("pause", self.wantsPaused ? "yes" : "no")
-            if let handle = self.handle {
-                self.continuation.yield(.buffering(MPVProperties(handle: handle).flag("paused-for-cache")))
-            }
+            self.returnToOwnAudio()
         }, onWaiting: { [weak self] waiting in
             guard let self, self.nativeAudioGeneration == generation, !self.wantsPaused else { return }
             let cached = self.handle.map { MPVProperties(handle: $0).flag("paused-for-cache") } ?? false
@@ -834,14 +875,44 @@ public final class MPVBackend: FallbackBackend {
     }
 
     private func stopNativeAudio() {
-        nativeAudioGeneration += 1
-        pump?.setNativeAudioActive(false)
         let hadNativeAudio = nativeAudio != nil
+        dropNativeAudio()
+        restoreOwnOutput(changesOutput: hadNativeAudio)
+    }
+
+    /// Ends the native audio alone; mpv stays silent and its pause unreported until something takes over.
+    private func dropNativeAudio() {
+        nativeAudioGeneration += 1
         nativeAudio?.stop()
         nativeAudio = nil
         nativeAudioIndex = nil
-        if hadNativeAudio { set("ao", "avfoundation,audiounit") }
+    }
+
+    private func restoreOwnOutput(changesOutput: Bool) {
+        pump?.setNativeAudioActive(false)
+        if changesOutput { set("ao", "avfoundation,audiounit") }
         set("mute", audioMuted ? "yes" : "no")
+    }
+
+    /// Native audio starts again from here, or mpv's own sound takes over where it can't.
+    private func restartNativeAudio(position: Double? = nil) {
+        dropNativeAudio()
+        updateNativeAudio(position: position)
+        if nativeAudio == nil { finishReturnToOwnAudio() }
+    }
+
+    /// mpv's own sound takes over. Native audio not ready yet had paused mpv and reported a wait: both end with it.
+    private func returnToOwnAudio() {
+        guard nativeAudio != nil else { return }
+        dropNativeAudio()
+        finishReturnToOwnAudio()
+    }
+
+    private func finishReturnToOwnAudio() {
+        // Before pauses are reported again, so the wait's own pause is not taken for the listener's.
+        set("pause", wantsPaused ? "yes" : "no")
+        restoreOwnOutput(changesOutput: true)
+        continuation.yield(.buffering(handle.map { MPVProperties(handle: $0).flag("paused-for-cache") } ?? false))
     }
     #endif
 

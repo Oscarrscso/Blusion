@@ -16,6 +16,8 @@ public final class SecretsSyncObserver {
     private var isStarted = false
     /// A digest of the synchronized secrets as last seen here. Kept in memory only: never persisted, never sent anywhere.
     private var lastSecretsFingerprint: String?
+    /// Counts the digests recorded after a change made here, so a check that read the secrets before one is not taken for another device's.
+    private var localChanges = 0
     private var secretsFingerprint: (@Sendable () async -> String)?
     private var observers: [Task<Void, Never>] = []
     /// Re-checks every 30 seconds while the app is active. Cancelled when the app resigns active.
@@ -88,7 +90,9 @@ public final class SecretsSyncObserver {
     /// The first digest, at start, only records what is there.
     private func checkSecrets() async {
         guard let secretsFingerprint else { return }
+        let changes = localChanges
         let fingerprint = await secretsFingerprint()
+        guard changes == localChanges else { return }
         let previous = lastSecretsFingerprint
         lastSecretsFingerprint = fingerprint
         if let previous, previous != fingerprint {
@@ -99,7 +103,9 @@ public final class SecretsSyncObserver {
     /// Records the digest after this device wrote a secret, without posting.
     private func recordSecretsFingerprint() async {
         guard let secretsFingerprint else { return }
+        localChanges += 1
         lastSecretsFingerprint = await secretsFingerprint()
+        localChanges += 1
     }
 }
 #endif

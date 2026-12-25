@@ -53,7 +53,7 @@ final class HomeViewModel {
     /// Home's titles ahead, not its whole list, so the titles reach as many rows down as they fill.
     var cardsAcross = 4
     @ObservationIgnored private var requestedSections: Set<String> = []
-    @ObservationIgnored private var loadingSections: Set<String> = []
+    @ObservationIgnored private var sectionLoads: [String: SectionLoad] = [:]
     private var traktPlayback: [TraktPlaybackItem] = []
     private var refreshingPlayback = false
     private var lastPlaybackRefresh = Date.distantPast
@@ -87,21 +87,21 @@ final class HomeViewModel {
             }
         }
         let local = await services.continueWatchingProgress()
-        let visible = await services.traktSync.visiblePlayback(traktPlayback)
+        await hideRemovedPlayback()
         guard current == generation, !Task.isCancelled else { return }
-        traktPlayback = visible
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
         isCustomised = saved != nil
         guard !addons.isEmpty else {
             sections = []
+            forgetSectionLoads()
             phase = .noAddons
             HomeStartup.shared.markSettled()
             return
         }
         let laidOut = saved ?? DefaultWidgets.make(for: addons)
         layoutWidgets = Dictionary(laidOut.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var widgets = await shuffled(laidOut, addons: addons)
+        var (widgets, seeds) = await shuffled(laidOut, addons: addons)
         if UserDefaults.standard.bool(forKey: OptimisationSettings.lowPerformanceWidgetsKey) {
             widgets = widgets.map { widget in
                 guard !HomeLayout.isShowcase(widget), var row = loadingConfiguration(widget.content) else { return widget }
@@ -115,61 +115,84 @@ final class HomeViewModel {
             }
         }
         guard current == generation, !Task.isCancelled else { return }
+        itemSeeds = seeds
         let previous = sections
         sections = widgets.map { HomeViewModel.startingSection(for: $0, previous: previous, known: [:]) }
-        requestedSections = []
-        loadingSections = []
+        forgetSectionLoads()
         queuedRowIDs = []
         loadRevision += 1
         phase = (saved == nil && widgets.isEmpty) ? .noCatalogs : .ready
         if widgets.isEmpty { HomeStartup.shared.markSettled() }
     }
 
-    /// Fetch visible or prefetched sections once. Completed sections keep their metadata when scrolled away.
+    /// Fetch visible or prefetched sections once. Completed sections keep their metadata when scrolled away. A section asked for twice at
+    /// once, by its own view and by the row above loading ahead, is loaded once for both, and stops only when neither waits for it.
     func loadVisibleSection(_ id: String) async {
-        guard !Task.isCancelled, !requestedSections.contains(id), !loadingSections.contains(id),
-              let section = sections.first(where: { $0.id == id }) else { return }
-        let current = generation
-        loadingSections.insert(id)
-        defer { if current == generation { loadingSections.remove(id) } }
+        guard !Task.isCancelled, !requestedSections.contains(id), let section = sections.first(where: { $0.id == id }) else { return }
+        let load: SectionLoad
+        if let running = sectionLoads[id], running.join() {
+            load = running
+        } else {
+            load = SectionLoad()
+            sectionLoads[id] = load
+            load.start(Task {
+                await loadSection(section)
+                if sectionLoads[id] === load { sectionLoads[id] = nil }
+            })
+        }
+        await withTaskCancellationHandler { await load.finish() } onCancel: { load.leave() }
+    }
+
+    /// Runs in a `SectionLoad`'s task, which a reload of the layout cancels.
+    private func loadSection(_ section: Section) async {
+        let (id, current) = (section.id, loadRevision)
         if let row = loadingConfiguration(section.widget.content) {
-            await showLastKnownItems(for: [(id, row)], generation: current)
-            guard current == generation, !Task.isCancelled else { return }
+            await showLastKnownItems(for: [(id, row)], revision: current)
+            guard current == loadRevision, !Task.isCancelled else { return }
             let result = await HomeViewModel.fetch(id: id, row: row, from: services.widgetContent, seed: itemSeeds[id])
-            guard current == generation, !Task.isCancelled else { return }
-            requestedSections.insert(id)
+            guard current == loadRevision, !Task.isCancelled else { return }
+            if result.state.error != .cancelled { requestedSections.insert(id) }
             apply(result)
             HomeStartup.shared.markSettled()
         } else if case .collection = section.widget.content {
             let widgets = [section.widget]
-            let missing = await showKnownTilePhotos(for: widgets, generation: current)
-            await loadTilePhotos(missing, widgets: widgets, generation: current)
-            guard current == generation, !Task.isCancelled else { return }
+            let missing = await showKnownTilePhotos(for: widgets, revision: current)
+            await loadTilePhotos(missing, widgets: widgets, revision: current)
+            guard current == loadRevision, !Task.isCancelled else { return }
             requestedSections.insert(id)
         }
+    }
+
+    /// Every section is to be loaded again, and what is still on its way for the old layout is dropped.
+    private func forgetSectionLoads() {
+        requestedSections = []
+        for load in sectionLoads.values { load.cancel() }
+        sectionLoads = [:]
     }
 
     /// Loads the rows below `id`, which has just come on screen, before they scroll in. It loads as many titles as Optimisation's Home
     /// preloading keeps ready, counting `cardsAcross` for each row, and `queuedRowIDs` becomes those rows, so only the rows nearest the
     /// screen keep their posters loaded.
     func loadRowsBelow(_ id: String) async {
-        let current = generation
+        let current = loadRevision
         guard !isOffline, let index = sections.firstIndex(where: { $0.id == id }) else { return }
         var ahead = OptimisationSettings.homeTitlesAhead()
         var queued: [String] = []
         for next in sections.dropFirst(index + 1).map(\.id) {
-            guard ahead > 0, current == generation, !Task.isCancelled else { return }
+            guard ahead > 0, current == loadRevision, !Task.isCancelled else { return }
             guard let section = sections.first(where: { $0.id == next }), case .row = section.widget.content else { continue }
             queued.append(next)
             if queuedRowIDs != queued { queuedRowIDs = queued }
-            if !requestedSections.contains(next) { await loadVisibleSection(next) }
+            if !requestedSections.contains(next), sectionLoads[next] == nil { await loadVisibleSection(next) }
             ahead -= min(sections.first(where: { $0.id == next })?.state.value?.count ?? 0, max(1, cardsAcross))
         }
     }
 
     /// Shows a layout the user saved on their other device since this one last looked (see `SyncedWidgetStore`).
     func takeInSharedLayout() async {
-        if await services.widgets.takeInSharedLayout() { await load() }
+        guard await services.widgets.takeInSharedLayout() else { return }
+        // The layout counts as taken in from here, so it is shown even when Home is left meanwhile.
+        await Task { await load() }.value
     }
 
     /// Forgets every cached page, then loads again. The rows keep what they show until the new items arrive.
@@ -184,14 +207,14 @@ final class HomeViewModel {
     func retry(sectionID: String) async {
         guard let index = sections.firstIndex(where: { $0.id == sectionID }),
               let row = loadingConfiguration(sections[index].widget.content) else { return }
-        let current = generation
+        let current = loadRevision
         updateSection(at: index) {
             $0.state = .loading
             $0.isRefreshing = false
             $0.issue = nil
         }
         let result = await HomeViewModel.fetch(id: sectionID, row: row, from: services.widgetContent, seed: itemSeeds[sectionID])
-        guard current == generation, !Task.isCancelled else { return }
+        guard current == loadRevision, !Task.isCancelled else { return }
         apply(result)
     }
 
@@ -287,7 +310,7 @@ final class HomeViewModel {
 
     func refreshContinueWatching(force: Bool = false) async {
         let local = await services.continueWatchingProgress()
-        traktPlayback = await services.traktSync.visiblePlayback(traktPlayback)
+        await hideRemovedPlayback()
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
         // Ghost mode reads nothing from Trakt.
@@ -333,11 +356,22 @@ final class HomeViewModel {
         continueEntries = ContinueWatchingEntry.merge(local: updated, remote: traktPlayback)
     }
 
+    /// Drops the paused titles that wait to be removed from Trakt. A list that arrived meanwhile is filtered instead of being replaced.
+    private func hideRemovedPlayback() async {
+        while true {
+            let asked = traktPlayback
+            let visible = await services.traktSync.visiblePlayback(asked)
+            guard asked == traktPlayback else { continue }
+            if visible != asked { traktPlayback = visible }
+            return
+        }
+    }
+
     /// Takes a title off Continue Watching. The removal is queued for Trakt, which sync sends now or when Trakt can next be reached; Trakt's
     /// paused record stays hidden until it is gone.
     func removeFromContinueWatching(_ entry: ContinueWatchingEntry) async {
         await services.removeContinueWatching(entry.request)
-        traktPlayback = await services.traktSync.visiblePlayback(traktPlayback)
+        await hideRemovedPlayback()
         let local = await services.continueWatchingProgress()
         continueWatching = LibraryViewModel.continueWatching(from: local)
         continueEntries = ContinueWatchingEntry.merge(local: local, remote: traktPlayback)
@@ -379,12 +413,12 @@ final class HomeViewModel {
 
     /// Fills the rows still waiting for their first items with their last-known ones, one row at a time from the top, each as soon as it
     /// is read. A row that already shows items keeps them.
-    private func showLastKnownItems(for rows: [(id: String, row: RowConfiguration)], generation current: Int) async {
+    private func showLastKnownItems(for rows: [(id: String, row: RowConfiguration)], revision current: Int) async {
         let content = services.widgetContent
         for (id, row) in rows {
-            guard current == generation, !Task.isCancelled else { return }
+            guard current == loadRevision, !Task.isCancelled else { return }
             guard let items = await HomeViewModel.knownItems(for: row, from: content, seed: itemSeeds[id]), !items.isEmpty else { continue }
-            guard current == generation, !Task.isCancelled,
+            guard current == loadRevision, !Task.isCancelled,
                   let index = sections.firstIndex(where: { $0.id == id }), sections[index].state.isLoading else { continue }
             updateSection(at: index) {
                 $0.state = .loaded(items)
@@ -419,9 +453,21 @@ final class HomeViewModel {
     }
 
     /// The items of one row, in the order `seed` gives when the row is shuffled. The issue is checked first, so a source that cannot load
-    /// (say, a removed addon) never answers from the cache.
+    /// (say, a removed addon) never answers from the cache. Forgetting the cached pages, as removing another widget does, cancels requests
+    /// in flight: a row still wanted asks again.
     nonisolated private static func fetch(id: String, row: RowConfiguration, from content: WidgetContentService,
                                           seed: UInt64? = nil) async -> RowResult {
+        var result = await fetchOnce(id: id, row: row, from: content, seed: seed)
+        var tries = 1
+        while result.state.error == .cancelled, !Task.isCancelled, tries < 4 {
+            tries += 1
+            result = await fetchOnce(id: id, row: row, from: content, seed: seed)
+        }
+        return result
+    }
+
+    nonisolated private static func fetchOnce(id: String, row: RowConfiguration, from content: WidgetContentService,
+                                              seed: UInt64?) async -> RowResult {
         if let issue = await content.issue(with: row.source) {
             return RowResult(id: id, state: .loaded([]), issue: issue)
         }
@@ -488,14 +534,14 @@ final class HomeViewModel {
 
     /// Gives every genre tile of the collections a photo from the titles last loaded for it, which asks nothing of the network. Returns the
     /// tiles nothing was ever loaded for, so `loadTilePhotos` can load them once the rows are in. Answers to an older `load()` are dropped.
-    private func showKnownTilePhotos(for widgets: [HomeWidget], generation current: Int) async -> [(widgetID: String, tile: CollectionItem)] {
+    private func showKnownTilePhotos(for widgets: [HomeWidget], revision current: Int) async -> [(widgetID: String, tile: CollectionItem)] {
         let tiles = widgets.flatMap { widget -> [(widgetID: String, tile: CollectionItem)] in
             guard case .collection(let items) = widget.content else { return [] }
             return items.filter(HomeViewModel.isGenreTile).map { (widget.id, $0) }
         }
         guard !tiles.isEmpty else { return [] }
         let known = await HomeViewModel.tileItems(tiles, from: services.widgetContent, fresh: false)
-        guard current == generation, !Task.isCancelled else { return [] }
+        guard current == loadRevision, !Task.isCancelled else { return [] }
         tilePhotos.merge(HomeViewModel.photos(widgets, items: known)) { _, new in new }
         return tiles.filter { known[HomeViewModel.tilePhotoKey(widgetID: $0.widgetID, tile: $0.tile)] == nil }
     }
@@ -503,18 +549,18 @@ final class HomeViewModel {
     /// Loads the titles of the tiles nothing was known for, as the tile's grid asks for them, so the grid reuses the page and the next
     /// launch shows the photo at once from its snapshot. Each tile's photo is picked again with the known titles, so two tiles never share
     /// a title. Answers to an older `load()` are dropped.
-    private func loadTilePhotos(_ tiles: [(widgetID: String, tile: CollectionItem)], widgets: [HomeWidget], generation current: Int) async {
-        guard !tiles.isEmpty, current == generation, !Task.isCancelled else { return }
+    private func loadTilePhotos(_ tiles: [(widgetID: String, tile: CollectionItem)], widgets: [HomeWidget], revision current: Int) async {
+        guard !tiles.isEmpty, current == loadRevision, !Task.isCancelled else { return }
         let content = services.widgetContent
         let fresh = await HomeViewModel.tileItems(tiles, from: content, fresh: true)
-        guard current == generation, !Task.isCancelled, !fresh.isEmpty else { return }
+        guard current == loadRevision, !Task.isCancelled, !fresh.isEmpty else { return }
         let all = widgets.flatMap { widget -> [(widgetID: String, tile: CollectionItem)] in
             guard case .collection(let items) = widget.content else { return [] }
             return items.filter(HomeViewModel.isGenreTile).map { (widget.id, $0) }
         }
         var items = await HomeViewModel.tileItems(all, from: content, fresh: false)
         items.merge(fresh) { _, new in new }
-        guard current == generation, !Task.isCancelled else { return }
+        guard current == loadRevision, !Task.isCancelled else { return }
         tilePhotos.merge(HomeViewModel.photos(widgets, items: items)) { _, new in new }
     }
 
@@ -566,8 +612,8 @@ final class HomeViewModel {
     }
 
     /// The widgets in the order the shuffle settings give for this opening of Home, each random source picked, with each shuffled
-    /// widget's seed in `itemSeeds`. The seeds are saved, so an order or a pick lasts until its next time, across launches.
-    private func shuffled(_ widgets: [HomeWidget], addons: [InstalledAddon]) async -> [HomeWidget] {
+    /// widget's seed for `itemSeeds`. The seeds are saved, so an order or a pick lasts until its next time, across launches.
+    private func shuffled(_ widgets: [HomeWidget], addons: [InstalledAddon]) async -> (widgets: [HomeWidget], seeds: [String: UInt64]) {
         let settings = await services.widgetShuffle.settings()
         let saved = await services.widgetShuffle.states()
         var states = saved
@@ -579,10 +625,10 @@ final class HomeViewModel {
         let picked = WidgetShuffling.pickingSources(widgets, addons: addons, traktFeeds: traktFeeds, states: &states, now: now,
                                                     calendar: .current, random: &random)
         let ordered = WidgetShuffling.ordered(picked, settings: settings, states: &states, now: now, calendar: .current, random: &random)
-        itemSeeds = WidgetShuffling.itemSeeds(for: ordered, settings: settings, states: &states, now: now, calendar: .current,
+        let seeds = WidgetShuffling.itemSeeds(for: ordered, settings: settings, states: &states, now: now, calendar: .current,
                                               random: &random)
         if states != saved { await services.widgetShuffle.save(states) }
-        return ordered
+        return (ordered, seeds)
     }
 
     /// What a hero or row shows before its fresh load: the items already on screen for the same widget, else its last-known items,
@@ -597,6 +643,42 @@ final class HomeViewModel {
         }
         return Section(widget: widget, state: .loading, issue: nil)
     }
+}
+
+/// One section's load and how many callers wait for it. The last one to give up cancels it at once.
+private final class SectionLoad: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting = 1
+    private var isAbandoned = false
+    private var task: Task<Void, Never>?
+
+    func start(_ task: Task<Void, Never>) { lock.withLock { self.task = task } }
+
+    /// False once everyone has given up on it: the section then needs a load of its own.
+    func join() -> Bool {
+        lock.withLock {
+            guard !isAbandoned else { return false }
+            waiting += 1
+            return true
+        }
+    }
+
+    func leave() {
+        lock.withLock {
+            waiting -= 1
+            if waiting == 0 { isAbandoned = true }
+            return isAbandoned ? task : nil
+        }?.cancel()
+    }
+
+    func cancel() {
+        lock.withLock {
+            isAbandoned = true
+            return task
+        }?.cancel()
+    }
+
+    func finish() async { await lock.withLock { task }?.value }
 }
 
 /// What one row's load produced.

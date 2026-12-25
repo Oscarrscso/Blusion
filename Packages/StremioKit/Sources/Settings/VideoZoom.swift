@@ -103,7 +103,7 @@ public enum AspectRatioChoice: String, Sendable, Equatable, Hashable, Codable, C
     /// Where the choice is kept: the film, or the series' season, so every episode of a season shares it.
     public static func titleKey(for request: StreamRequest) -> String {
         guard let season = request.season else { return request.id }
-        let series = request.id.split(separator: ":").first.map(String.init) ?? request.id
+        let series = ContentID.seriesID(of: request.id, season: season, episode: request.episode)
         return "\(series):s\(season)"
     }
 }

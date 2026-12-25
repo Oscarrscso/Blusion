@@ -60,12 +60,15 @@ public final class PlaybackCoordinator {
     private var externalAudio: [(url: URL, title: String)] = []
     /// Per engine: the loaded files went back in, and the track choices were made again once the tracks appeared.
     private var restoredFiles = false
-    private var restoredTracks = false
+    private var restoredAudio = false
+    private var restoredSubtitles = false
     /// The candidate index that has already been reloaded in place after a mid-stream drop (once per candidate).
     private var reconnectedIndex: Int?
 
     public let plan: PlaybackPlan
     public var onEnded: (@MainActor () -> Void)?
+    /// Called when a film that had ended plays again, or is sought back from its end.
+    public var onReplay: (@MainActor () -> Void)?
     /// Called when another candidate (another stream) starts loading, so stream-specific extras such as subtitles can be looked up again.
     public var onCandidateChange: (@MainActor (PlaybackCandidate) -> Void)?
     /// Called when a new engine takes over (another stream, a fallback retry, a reconnect), before it loads.
@@ -87,6 +90,9 @@ public final class PlaybackCoordinator {
     private var retryFailure: PlaybackFailure?
     private var lastPosition: TimeInterval = 0
     private var stopped = false
+    /// The listener paused while the stream starts, or the stream is starting again under a paused film. An engine shows that it has
+    /// started only by playing, so it starts silently and pauses at once.
+    private var pausesOnceStarted = false
 
     public init(plan: PlaybackPlan, resumeFrom: TimeInterval = 0, startupTimeout: Duration = .seconds(60),
                 stallTimeout: Duration = .seconds(20), progress: ProgressSession? = nil, layout: VideoLayout = VideoLayout(),
@@ -117,6 +123,7 @@ public final class PlaybackCoordinator {
     public func selectCandidate(at index: Int) async {
         guard !stopped, plan.candidates.indices.contains(index), index != candidateIndex else { return }
         notice = nil
+        pausesOnceStarted = false
         await tryCandidate(at: index, startPosition: lastPosition)
     }
 
@@ -133,9 +140,36 @@ public final class PlaybackCoordinator {
 
     // MARK: Transport
 
-    public func play() { isPlaybackRequested = true; engine?.play() }
-    public func pause() { isPlaybackRequested = false; engine?.pause() }
-    public func seek(to position: TimeInterval) async { await engine?.seek(to: max(0, position)) }
+    public func play() {
+        isPlaybackRequested = true
+        if pausesOnceStarted {
+            pausesOnceStarted = false
+            engine?.setMuted(isMuted)
+        }
+        if isSpent {
+            Task { await reopenAfterEnd(at: 0) }
+        } else {
+            engine?.play()
+        }
+    }
+    public func pause() {
+        isPlaybackRequested = false
+        if phase == .starting, !hasStartedCurrent {
+            pausesOnceStarted = true
+            engine?.setMuted(true)
+        } else {
+            engine?.pause()
+        }
+    }
+    public func seek(to position: TimeInterval) async {
+        let target = max(0, position)
+        guard isSpent else {
+            await engine?.seek(to: target)
+            return
+        }
+        guard target < state.duration ?? .infinity else { return }
+        await reopenAfterEnd(at: target)
+    }
     public func skip(by seconds: TimeInterval) async {
         let target = state.position + seconds
         await seek(to: state.duration.map { min(target, max(0, $0 - 1)) } ?? target)
@@ -222,7 +256,7 @@ public final class PlaybackCoordinator {
         }
         // Given to the engine but not listed yet: the choice is made when its track appears.
         if loadedIntoEngine.contains(subtitle) {
-            restoredTracks = false
+            restoredSubtitles = false
             return
         }
         if !engineSubtitles.contains(subtitle) { engineSubtitles.append(subtitle) }
@@ -250,6 +284,7 @@ public final class PlaybackCoordinator {
         let target = PlaybackRoute.fallback(url, .fullFeaturedEngine)
         guard candidate.route != target else { return }
         notice = "Switching to the advanced player…"
+        keepPauseThroughRestart()
         await tryCandidate(at: candidateIndex, startPosition: lastPosition, routeOverride: target)
     }
 
@@ -319,7 +354,9 @@ public final class PlaybackCoordinator {
             }
         }
         engine.load(PlaybackItem(url: url, headers: candidate.headers, title: candidate.title, startPosition: startPosition, filename: candidate.filename))
-        play()
+        isPlaybackRequested = !pausesOnceStarted
+        if pausesOnceStarted { engine.setMuted(true) }
+        engine.play()
 
         let started = await waitForStart()
         guard !stopped, generation == engineGeneration else { return }
@@ -355,8 +392,11 @@ public final class PlaybackCoordinator {
     private func waitForStart() async -> Bool {
         let timeout = startupTimeout
         let timer = Task { [weak self] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled else { return }
+            repeat {
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                // A phone call holds the start: the stream itself is not slow.
+            } while self?.state.outsideRequest == .pause
             self?.resolveStart(false)
         }
         let started = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
@@ -382,12 +422,25 @@ public final class PlaybackCoordinator {
         let previous = state
         state = next
         if next.audioTracks != previous.audioTracks || next.embeddedSubtitleTracks != previous.embeddedSubtitleTracks
-            || next.selectedAudioTrackID != previous.selectedAudioTrackID {
+            || next.selectedAudioTrackID != previous.selectedAudioTrackID
+            || next.selectedEmbeddedSubtitleID != previous.selectedEmbeddedSubtitleID {
             onTracksChange?()
         }
+        // The system or another control paused or resumed the engine: that is now what is wanted.
+        if let request = next.outsideRequest, request != previous.outsideRequest { isPlaybackRequested = request == .play }
         if next.hasStarted, !hasStartedCurrent {
             hasStartedCurrent = true
+            if pausesOnceStarted {
+                pausesOnceStarted = false
+                engine?.pause()
+                engine?.setMuted(isMuted)
+            }
             resolveStart(true)
+        }
+        // Played again, or sought back, after its end.
+        if phase == .finished, next.status == .playing || next.status == .paused || next.status == .buffering {
+            phase = .playing
+            onReplay?()
         }
         if hasStartedCurrent, next.status == .playing || next.status == .paused || next.status == .buffering {
             lastPosition = next.position
@@ -412,6 +465,7 @@ public final class PlaybackCoordinator {
                     return
                 }
                 recordFailure(candidate, failure)
+                keepPauseThroughRestart()
                 Task { [weak self] in await self?.moveOn(startPosition: self?.lastPosition ?? 0) }
             } else {
                 // Recorded now, unless tryCandidate retries the stream in another engine: then the retry decides what is recorded.
@@ -419,7 +473,7 @@ public final class PlaybackCoordinator {
                 startFailure = failure
                 resolveStart(false)
             }
-        case .ended:
+        case .ended where previous.status != .ended:
             phase = .finished
             isPlaybackRequested = false
             Task { [weak self] in
@@ -477,6 +531,24 @@ public final class PlaybackCoordinator {
 
     // MARK: Continuity
 
+    /// A film that is paused stays paused through the stream's next start.
+    private func keepPauseThroughRestart() {
+        if phase != .starting { pausesOnceStarted = !isPlaybackRequested }
+    }
+
+    /// The film has ended in an engine that cannot play it again.
+    private var isSpent: Bool {
+        !stopped && phase == .finished && state.status == .ended && engine?.replaysFromEnd == false
+    }
+
+    /// Plays the ended stream again in a new engine, with everything the listener had set. Paused, it holds at `position`.
+    private func reopenAfterEnd(at position: TimeInterval) async {
+        guard isSpent else { return }
+        onReplay?()
+        keepPauseThroughRestart()
+        await tryCandidate(at: candidateIndex, startPosition: position, routeOverride: current?.route)
+    }
+
     private func canReconnect(after failure: PlaybackFailure) -> Bool {
         guard reconnectedIndex != candidateIndex else { return false }
         switch failure.kind {
@@ -492,13 +564,15 @@ public final class PlaybackCoordinator {
         let route = current?.route
         let index = candidateIndex
         let position = lastPosition
+        keepPauseThroughRestart()
         Task { [weak self] in await self?.tryCandidate(at: index, startPosition: position, routeOverride: route) }
     }
 
     /// What can be set before the media loads.
     private func applySession(to engine: any PlaybackEngine) {
         restoredFiles = false
-        restoredTracks = false
+        restoredAudio = false
+        restoredSubtitles = false
         loadedIntoEngine = []
         if rate != 1 { engine.setRate(rate) }
         engine.apply(layout: videoLayout)
@@ -514,20 +588,46 @@ public final class PlaybackCoordinator {
         guard let engine else { return }
         if !restoredFiles, next.status == .ready || next.status == .playing || next.status == .paused || next.status == .buffering {
             restoredFiles = true
-            if engine.capabilities.contains(.engineSubtitles) {
-                loadedIntoEngine.formUnion(engineSubtitles)
-                engineSubtitles.forEach(engine.addExternalSubtitle)
+            // Only the chosen file: an engine shows each one it loads, and the others load when they are chosen.
+            if engine.capabilities.contains(.engineSubtitles), let picked = pickedFile {
+                loadedIntoEngine.insert(picked)
+                engine.addExternalSubtitle(picked)
             }
             if engine.capabilities.contains(.externalAudio) { externalAudio.forEach { engine.addExternalAudio(url: $0.url, title: $0.title) } }
         }
-        guard restoredFiles, !restoredTracks, !next.audioTracks.isEmpty || !next.embeddedSubtitleTracks.isEmpty else { return }
-        // Files re-added a moment ago may not be listed yet; wait for them before choosing.
-        let expectsFiles = engine.capabilities.contains(.engineSubtitles) && !engineSubtitles.isEmpty
-        if expectsFiles, !next.embeddedSubtitleTracks.contains(where: \.isExternal) { return }
-        restoredTracks = true
-        if let audioPick, let track = audioPick.match(in: next.audioTracks), track.id != next.selectedAudioTrackID {
+        guard restoredFiles else { return }
+        restoreAudio(in: next, engine: engine)
+        restoreSubtitles(in: next, engine: engine)
+    }
+
+    /// The picked subtitle file, of those given to an engine.
+    private var pickedFile: ExternalSubtitle? {
+        guard case .track(let pick) = subtitlePick, pick.isExternal else { return nil }
+        return engineSubtitles.last { $0.title == pick.title }
+    }
+
+    private func restoreAudio(in next: PlaybackState, engine: any PlaybackEngine) {
+        guard !restoredAudio, !next.audioTracks.isEmpty else { return }
+        let hasFiles = engine.capabilities.contains(.externalAudio) && !externalAudio.isEmpty
+        if hasFiles, let audioPick, audioPick.isExternal, !audioPick.isListed(in: next.audioTracks) { return }
+        restoredAudio = true
+        // A file loaded again a moment ago has taken the sound over, whatever `next` still says.
+        if let audioPick, let track = audioPick.match(in: next.audioTracks), hasFiles || track.id != next.selectedAudioTrackID {
             engine.selectAudioTrack(id: track.id)
         }
+    }
+
+    private func restoreSubtitles(in next: PlaybackState, engine: any PlaybackEngine) {
+        guard !restoredSubtitles, !next.embeddedSubtitleTracks.isEmpty else { return }
+        if let picked = pickedFile {
+            // The app draws the file itself when the engine cannot, and one loaded again a moment ago may not be listed yet.
+            guard engine.capabilities.contains(.engineSubtitles),
+                  let track = next.embeddedSubtitleTracks.first(where: { $0.isExternal && $0.title == picked.title }) else { return }
+            restoredSubtitles = true
+            if track.id != next.selectedEmbeddedSubtitleID { engine.selectEmbeddedSubtitleTrack(id: track.id) }
+            return
+        }
+        restoredSubtitles = true
         switch subtitlePick {
         case .unset:
             break
@@ -560,6 +660,10 @@ struct TrackPick: Equatable {
         self.isForced = isForced
         self.isHearingImpaired = isHearingImpaired
         self.isExternal = isExternal
+    }
+
+    func isListed(in tracks: [MediaTrack]) -> Bool {
+        tracks.contains { $0.isExternal == isExternal && $0.title == title }
     }
 
     /// The same title and language, else the same language and kind (forced, SDH), else the same language.

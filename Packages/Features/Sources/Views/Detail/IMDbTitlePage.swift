@@ -26,7 +26,12 @@ struct IMDbTitlePage<Page: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .screenBackground()
                 .accessibilityIdentifier("detail.lookingUpTitle")
-                .task { preview = await TMDbPreviewResolver.resolve(original, services: services) }
+                .task {
+                    let resolved = await TMDbPreviewResolver.resolve(original, services: services)
+                    // Left while it was looked up: coming back looks it up again rather than opening the page without its IMDb id.
+                    guard !Task.isCancelled else { return }
+                    preview = resolved
+                }
         }
     }
 }

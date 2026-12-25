@@ -152,7 +152,8 @@ struct DataResetService: Sendable {
             value = defaults
         }
         AppearancePreferences.reset()
-        for key in OptimisationSettings.allKeys + [ImageCachePolicy.diskMegabytesKey, GhostMode.defaultsKey] {
+        for key in OptimisationSettings.allKeys + [ImageCachePolicy.diskMegabytesKey, GhostMode.defaultsKey, ReviewSummaryModel.defaultsKey,
+                                                   SettingsBackup.hidesWidgetRowsKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         let saved = await services.settings.load()

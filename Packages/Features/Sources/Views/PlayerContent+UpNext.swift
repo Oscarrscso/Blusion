@@ -13,18 +13,18 @@ extension PlayerContent {
         guard model.hasNextEpisode, model.failureMessage == nil, departure == .staying, !channelAdvanceFailed else { return }
         let creditsToEnd = model.activeSkipMarker.map { $0.kind == .credits && model.skipEndsMedia($0) } ?? false
         let nearEnd = UpNextTiming.isNearEnd(position: model.state.position, duration: model.duration, creditsToEnd: creditsToEnd)
-        if !nearEnd && !(model.duration.map { $0 > 0 && $0 - model.state.position <= 45 } ?? false), nextPrompt == .creditsChosen {
+        let inPromptLead = UpNextTiming.isInPromptLead(position: model.state.position, duration: model.duration)
+        if !nearEnd && !inPromptLead, nextPrompt == .creditsChosen {
             nextPrompt = .hidden
         }
         if nearEnd, case .notStarted = nextEpisode { readyNextEpisode() }
         // A channel readies its next programme, but lets the current programme finish instead of cutting its credits short.
         if model.plan.queue != nil { return }
-        let inLast45Seconds = model.duration.map { $0.isFinite && $0 > 0 && $0 - model.state.position <= 45 } ?? false
         // Show the action even if preload is slow; keep it up once its countdown starts.
         let isReady = if case .ready = nextEpisode { true } else { false }
         let isCounting = upNextProgress != nil
-        let shows = (nearEnd || inLast45Seconds) &&
-            (isReady || inLast45Seconds || isCounting) && nextPrompt != .creditsChosen
+        let shows = (nearEnd || inPromptLead) &&
+            (isReady || inPromptLead || isCounting) && nextPrompt != .creditsChosen
         if shows && !isCounting {
             startCountdown()
         } else if !shows && isCounting {

@@ -8,8 +8,6 @@ import UIKit
 struct CatalogListView: View {
     let request: CatalogListRequest
     @State private var model: CatalogListViewModel
-    /// The first load starts once; coming back to this screen keeps what is loaded instead of asking the addon again.
-    @State private var hasStarted = false
     @Environment(\.isPhoneLandscape) private var isPhoneLandscape
     @Environment(\.layoutMetrics) private var metrics
     @Environment(LandscapeTabBarState.self) private var landscapeTabs: LandscapeTabBarState?
@@ -44,8 +42,9 @@ struct CatalogListView: View {
         }
         .navigationBarTitleDisplayMode(isPhoneInLandscape || provider != nil ? .inline : .large)
         .task {
-            guard !hasStarted else { return }
-            hasStarted = true
+            // The first load starts once; coming back to this screen keeps what is loaded instead of asking the addon again. A first load
+            // cut short by leaving starts again.
+            guard model.state == .loading else { return }
             await model.load()
         }
     }
@@ -124,7 +123,7 @@ struct CatalogListView: View {
                 // Fills the width, as Discover's grid does, so the last column ends on the right margin at every window width.
                 parts.append(.grid(MacTitleGrid(id: "grid", items: model.visibleItems, aspect: presentation.aspectRatio.cardAspect,
                                                 fillsWidth: true, usesBetterPosters: presentation.usesBetterPosters,
-                                                onLastAppear: { Task { await model.loadMore() } }) { _, item in
+                                                onLastAppear: { Task { await model.reachedEnd() } }) { _, item in
                     AnyView(MediaCardLink(item: item, aspect: presentation.aspectRatio.cardAspect, showsRating: presentation.showsRatings,
                                           usesBetterPosters: presentation.usesBetterPosters).stretched())
                 }))
@@ -192,7 +191,7 @@ struct CatalogListView: View {
                     noMatches
                 } else {
                     MediaGrid(items: model.visibleItems, aspect: request.presentation.aspectRatio.cardAspect,
-                              showsRating: request.presentation.showsRatings, onLastAppear: { Task { await model.loadMore() } },
+                              showsRating: request.presentation.showsRatings, onLastAppear: { Task { await model.reachedEnd() } },
                               usesBetterPosters: request.presentation.usesBetterPosters, fillsWidth: true)
                         .environment(\.heroPosterOverride, request.presentation.usesHeroPosters)
                         .accessibilityIdentifier("catalogList.grid")

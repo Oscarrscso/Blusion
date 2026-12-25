@@ -103,6 +103,14 @@ extension AetherSession {
                 self.continuation.yield(.networkBitrate(bitrate))
             }
         }.store(in: &subscriptions)
+        // AVPlayer pauses by itself when headphones are unplugged; the software route would play on through the speaker.
+        NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main).sink { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            MainActor.assumeIsolated {
+                guard let self, reason == .oldDeviceUnavailable, self.isLoaded, self.pausedState != true else { return }
+                self.setPaused(true)
+            }
+        }.store(in: &subscriptions)
         engine.$state.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.publishTransport() }
         }.store(in: &subscriptions)

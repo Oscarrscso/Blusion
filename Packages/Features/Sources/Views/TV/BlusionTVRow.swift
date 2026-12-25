@@ -74,6 +74,8 @@ struct BlusionTVRow: View {
                                     startedEpisodes: model.startedEpisodes)
                 } else {
                     TVChannelPlaceholder(channel: channel, isLoading: model.loading.contains(channel.id), issue: model.issues[channel.id])
+                        // A lineup covers two days. When it runs out with Home still open, the next one is worked out.
+                        .task { if model.lineups[channel.id] != nil { await model.load(channel) } }
                 }
             }
             .buttonStyle(PressableCardStyle.poster)

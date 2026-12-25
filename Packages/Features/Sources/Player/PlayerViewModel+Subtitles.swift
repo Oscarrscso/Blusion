@@ -103,6 +103,7 @@ extension PlayerViewModel {
         if case .external(let id) = choice, !subtitleOptions.contains(where: { $0.id == id }) { return }
         // Each choice supersedes a subtitle load still in flight, so a load that returns late is dropped instead of overwriting the choice made since.
         subtitleGeneration += 1
+        renumbersEmbeddedChoice = false
         let generation = subtitleGeneration
         subtitleActivity = .idle
         switch choice {
@@ -246,6 +247,7 @@ extension PlayerViewModel {
     func engineChanged() {
         // A replacement engine ends the old picture's hold, including an automatic fallback or reconnect.
         endHeldSpeed()
+        if case .embedded = subtitleChoice { renumbersEmbeddedChoice = true }
         guard case .external(let id) = subtitleChoice else { return }
         let engineDraws = capabilities.contains(.engineSubtitles)
         if engineDrawsFile != engineDraws {
@@ -264,12 +266,22 @@ extension PlayerViewModel {
         if audioTrackRows != audioRows { audioTrackRows = audioRows }
         if embeddedSubtitleRows != subtitleRows { embeddedSubtitleRows = subtitleRows }
         if audioTrackSelectionID != state.selectedAudioTrackID { audioTrackSelectionID = state.selectedAudioTrackID }
+        renumberEmbeddedChoice()
         restoreChoicesIfPossible()
         if !userChoseAudio, let track = SubtitleDefaults.audioTrack(in: state.audioTracks, selected: state.selectedAudioTrackID,
                                                                     language: settings.player.audioLanguage ?? PlayerPreferences.defaultAudioLanguage) {
             coordinator?.selectAudioTrack(id: track.id)
         }
         Task { [weak self] in await self?.applyDefaultSubtitle() }
+    }
+
+    /// The coordinator has put the same track back on in a new engine: the menu, the C key and the saved session follow its id there.
+    private func renumberEmbeddedChoice() {
+        guard renumbersEmbeddedChoice, case .embedded = subtitleChoice, let id = state.selectedEmbeddedSubtitleID,
+              embeddedSubtitleTracks.contains(where: { $0.id == id }) else { return }
+        renumbersEmbeddedChoice = false
+        if automaticChoice == subtitleChoice { automaticChoice = .embedded(id) }
+        subtitleChoice = .embedded(id)
     }
 
     /// Picks subtitles from the Settings preferences until the listener chooses: language, Always or Forced only, SDH. An embedded track
@@ -279,7 +291,8 @@ extension PlayerViewModel {
         let audioLanguage = state.audioTracks.first { $0.id == state.selectedAudioTrackID }?.language
         guard let pick = SubtitleDefaults.choice(embedded: embeddedSubtitleTracks, external: subtitleOptions, language: settings.subtitleLanguage,
                                                  audioLanguage: audioLanguage, mode: settings.player.subtitleMode, prefersSDH: settings.player.prefersSDH),
-              pick != automaticChoice, subtitleChoice == automaticChoice ?? .off else { return }
+              // Off with a choice made means that file is still loading, or could not be: an embedded track may take its place.
+              pick != automaticChoice, subtitleChoice == automaticChoice ?? .off || subtitleChoice == .off else { return }
         // A file picked first gives way only to an embedded track.
         if automaticChoice != nil, case .external = pick { return }
         automaticChoice = pick
@@ -325,7 +338,9 @@ extension PlayerViewModel {
     @discardableResult
     func downloadOpenSubtitle(_ result: OpenSubtitlesResult) async -> Bool {
         guard !plan.isOffline else { return false }
-        guard let client = openSubtitles() else { return false }
+        guard openSubtitlesDownload != result.fileID, let client = openSubtitles() else { return false }
+        openSubtitlesDownload = result.fileID
+        defer { if openSubtitlesDownload == result.fileID { openSubtitlesDownload = nil } }
         openSubtitlesStatus = "Downloading…"
         do {
             let download = try await client.download(result)
@@ -335,7 +350,8 @@ extension PlayerViewModel {
             let option = SubtitleOption(id: "opensubtitles|\(result.fileID)", language: language, title: title, url: download.url,
                                         source: .openSubtitles, format: .detect(download.url, name: download.fileName ?? result.fileName),
                                         isForced: result.isForeignPartsOnly, isHearingImpaired: result.isHearingImpaired)
-            subtitleOptions = SubtitleService.merge(subtitleOptions, [option])
+            // Downloaded before: its old link may have run out, so the new one takes its place.
+            subtitleOptions = SubtitleService.merge(subtitleOptions.filter { $0.id != option.id }, [option])
             openSubtitlesStatus = download.remaining.map { "\($0) downloads left today." }
             await selectSubtitle(.external(option.id))
             if case .external(let id) = subtitleChoice { return id == option.id }

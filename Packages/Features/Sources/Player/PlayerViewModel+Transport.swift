@@ -116,12 +116,14 @@ extension PlayerViewModel {
         // Picture swipes use this too: refresh the idle delay without revealing hidden controls.
         let currentFraction = fraction
         scrubFraction = currentFraction
+        scrubGeneration += 1
         isScrubbing = true
         lastInteraction = now()
     }
 
     func updateScrub(fraction: Double, seekImmediately: Bool = false) {
         scrubFraction = min(1, max(0, fraction))
+        scrubGeneration += 1
         lastInteraction = now()
         guard seekImmediately, isScrubbing, !isClosed, let duration = state.duration, duration > 0 else { return }
         pendingScrubSeek = scrubFraction * duration
@@ -136,14 +138,16 @@ extension PlayerViewModel {
     }
 
     func endScrub() async {
+        let generation = scrubGeneration
         await scrubSeekTask?.value
-        guard isScrubbing else { return }
+        guard isScrubbing, generation == scrubGeneration else { return }
         // With no length known there is no time to go to: letting go must not send the film back to its start.
         guard let duration = state.duration, duration > 0 else {
             isScrubbing = false
             return
         }
         await coordinator?.seek(to: scrubFraction * duration)
+        guard generation == scrubGeneration else { return }
         isScrubbing = false
         await recordSessionSnapshot(force: true)
     }

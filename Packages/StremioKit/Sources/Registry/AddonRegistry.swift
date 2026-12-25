@@ -13,6 +13,10 @@ public actor AddonRegistry {
     /// Records whose URL the Keychain couldn't read at load (locked before first unlock). Saved back unchanged so a
     /// later save doesn't drop them.
     private var unreadable: [AddonRecord] = []
+    /// False until the saved addons have been read once. Nothing is saved before then: a save replaces the whole list.
+    private var hasLoaded = false
+    /// Raised as a save starts and again as it ends, so `load` can tell that what it read is out of date.
+    private var saves = 0
 
     /// Includes records whose saved URL is temporarily unavailable, so Clear Data can remove or report them too.
     public var installedIDs: [UUID] { addons.map(\.id) + unreadable.map(\.id) }
@@ -30,6 +34,14 @@ public actor AddonRegistry {
 
     /// Restores installed addons. A record whose secret is missing or undecodable is skipped and logged, never fatal.
     public func load() async throws {
+        var seen: Int
+        repeat {
+            seen = saves
+            try await read(unlessSavedSince: seen)
+        } while seen != saves
+    }
+
+    private func read(unlessSavedSince seen: Int) async throws {
         let records: [AddonRecord]
         do { records = try await store.loadAll() } catch { throw RegistryError.storage("load") }
         var loaded: [InstalledAddon] = []
@@ -50,8 +62,11 @@ public actor AddonRegistry {
             loaded.append(InstalledAddon(id: record.id, manifestURL: location.manifestURL, baseURL: location.baseURL, manifest: manifest,
                                          isEnabled: record.isEnabled, installedAt: record.installedAt, customName: record.customName))
         }
+        // An addon was changed while the stores were read: `load` reads them again.
+        guard seen == saves else { return }
         addons = loaded
         self.unreadable = unreadable
+        hasLoaded = true
         publish()
     }
 
@@ -62,6 +77,7 @@ public actor AddonRegistry {
     public func install(from input: String) async throws -> InstalledAddon {
         let location: AddonLocation
         do { location = try AddonURLNormaliser.normalise(input) } catch let error as AddonURLError { throw RegistryError.invalidURL(error) }
+        if !hasLoaded { try await load() }
         if addons.contains(where: { $0.manifestURL == location.manifestURL }) { throw RegistryError.alreadyInstalled }
 
         let manifest: Manifest
@@ -145,6 +161,8 @@ public actor AddonRegistry {
     /// SwiftUI `onMove` shape: moves the items at `offsets` so they end up before `destination`. Order decides which addon's rows and
     /// streams come first.
     public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) async throws {
+        // A row dragged from a list that has just lost an addon.
+        guard offsets.allSatisfy(addons.indices.contains) else { throw RegistryError.notFound }
         let before = addons
         let moving = offsets.sorted().map { addons[$0] }
         let destinationAdjusted = destination - offsets.filter { $0 < destination }.count
@@ -192,6 +210,8 @@ public actor AddonRegistry {
     }
 
     private func persist() async throws {
+        saves += 1
+        defer { saves += 1 }
         let encoder = JSONEncoder()
         do {
             var records = try addons.enumerated().map { index, addon in

@@ -189,6 +189,7 @@ final class BlusionTVModel {
     private static let key = "blusionTV.channels.v1"
     private static let autoKey = "blusionTV.auto.v1"
     private var autoDay: Date?
+    private var erasures = 0
     /// How long a show's episode list is reused before Home or the guide asks for it again.
     private static let detailLifetime: TimeInterval = 6 * 3600
     /// Joining this close to a programme's end starts the next one instead.
@@ -250,11 +251,25 @@ final class BlusionTVModel {
         persist()
     }
 
+    /// Erase Everything: no channels are left, yours or Blusion's, and none are saved.
+    func eraseEverything() {
+        erasures += 1
+        cancelTuning()
+        revisions = [:]
+        (channels, autoChannels, autoDay) = ([], [], nil)
+        (lineups, issues, details) = ([:], [:], [:])
+        loading = []
+        startedEpisodes = []
+        defaults.removeObject(forKey: Self.key)
+        defaults.removeObject(forKey: Self.autoKey)
+    }
+
     /// Loads every channel's lineup from now, making Blusion's channels first on a new day. `force` asks again for episode lists
     /// already loaded and makes Blusion's channels again.
     func refresh(force: Bool = false) async {
         await readStartedEpisodes()
-        if force { details = [:] }
+        // Asked again, not forgotten: a show whose addon does not answer keeps the list it had.
+        if force { details = details.mapValues { ($0.detail, .distantPast) } }
         await makeAutoChannels(force: force)
         for channel in allChannels {
             guard !Task.isCancelled else { return }
@@ -262,10 +277,11 @@ final class BlusionTVModel {
         }
     }
 
-    /// After playback: re-reads which episodes have been started, for spoiler-free titles, and runs each lineup on from now.
+    /// After playback: re-reads which episodes have been started, for spoiler-free titles, and runs each lineup on from now. A channel
+    /// without a lineup yet waits for `load`, since only some of its shows may be known, which would give it another schedule.
     func refreshProgress() async {
         await readStartedEpisodes()
-        for channel in allChannels where !loading.contains(channel.id) {
+        for channel in allChannels where lineups[channel.id] != nil && !loading.contains(channel.id) {
             if let built = lineup(for: channel, from: channel.shows.compactMap { details[$0.identity]?.detail }) {
                 lineups[channel.id] = built
             }
@@ -361,10 +377,11 @@ final class BlusionTVModel {
         guard force || autoDay != today, !isMakingAutoChannels else { return }
         isMakingAutoChannels = true
         defer { isMakingAutoChannels = false }
+        let erased = erasures
         let taste = TVTaste(progress: await services.progress.all(), library: await services.library.all())
         let picks = await recommendations(for: taste)
         await loadDetails(taste.favourites + picks)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, erased == erasures else { return }
         var genres: [String: [String]] = [:]
         for show in taste.favourites + picks {
             let known = details[show.identity]?.detail.preview.genres ?? []

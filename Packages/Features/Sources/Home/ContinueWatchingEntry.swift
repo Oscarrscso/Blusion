@@ -116,6 +116,8 @@ extension AppServices {
     func removeContinueWatching(_ request: StreamRequest) async {
         let show = request.type == "series" ? ContentID.seriesID(of: request.id, season: request.season, episode: request.episode) : nil
         await traktSync.playbackRemoved(request.identity, seriesID: show)
+        // A watched title is back only because it was paused again on another device. Its watched mark, and its plays on Trakt, stay.
+        guard await progress.progress(for: request.identity)?.isWatched != true else { return }
         await progress.remove(request.identity)
     }
 

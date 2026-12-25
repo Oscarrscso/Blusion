@@ -110,9 +110,14 @@ final class CatalogListViewModel {
     /// narrow filter over a long list still shows what the list holds.
     func fillForFilter() async {
         var fetched = 0
-        while filter.isFiltering, visibleItems.count < 24, canLoadMore, state == .loaded, fetched < 5 {
+        while filter.isFiltering, visibleItems.count < 24, fetched < 5, !Task.isCancelled {
+            // The first page, or one asked for before the filter changed, is still on its way: it is waited for, then counted.
+            if state == .loading || state == .loadingMore {
+                try? await Task.sleep(for: .milliseconds(50))
+                continue
+            }
+            guard await loadMore() else { return }
             fetched += 1
-            await loadMore()
         }
     }
 
@@ -178,33 +183,50 @@ final class CatalogListViewModel {
             state = .loaded
         } catch {
             guard current == generation else { return }
-            state = .failed(Self.widgetError(error))
+            let failure = Self.widgetError(error)
+            // Left before the first page came: nothing failed, and the grid loads when it is next on screen.
+            if Task.isCancelled, failure == .addon(.cancelled) { return }
+            state = .failed(failure)
         }
     }
 
-    /// Call when the last item scrolls into view. Does nothing while a load runs or once all sources are exhausted.
-    func loadMore() async {
-        guard canLoadMore, state == .loaded, !cursors.isEmpty else { return }
+    /// Call when the last item scrolls into view. Under a filter, a page that adds nothing to the grid leaves its last card where it was, so
+    /// nothing would ask again: the next pages follow, a few at most.
+    func reachedEnd() async {
+        let shown = visibleItems.count
+        var pages = 0
+        while pages < 5, !Task.isCancelled, await loadMore() {
+            pages += 1
+            guard filter.isFiltering, visibleItems.count <= shown else { return }
+        }
+    }
+
+    /// Loads the next page that brings a new title. Does nothing while a load runs or once all sources are exhausted. False when there was
+    /// nothing to load, or it failed.
+    @discardableResult
+    func loadMore() async -> Bool {
+        guard canLoadMore, state == .loaded, !cursors.isEmpty else { return false }
         let current = generation
         state = .loadingMore
         let before = items.count
         do {
             while cursors.contains(where: \.hasMore) {
                 let fetched = try await fetchNextRound(initial: false)
-                guard current == generation else { return }
+                guard current == generation else { return false }
                 items = Self.appending(fetched, to: items)
                 if items.count > before || !cursors.contains(where: \.hasMore) {
                     break
                 }
             }
-            guard current == generation else { return }
+            guard current == generation else { return false }
             rankNewItems()
             refreshVisible()
             canLoadMore = cursors.contains(where: \.hasMore)
             resolveGenres()
             state = .loaded
+            return true
         } catch {
-            guard current == generation else { return }
+            guard current == generation else { return false }
             // Keeps what is there; scrolling to the end again tries the page once more.
             if items.count > before {
                 rankNewItems()
@@ -213,6 +235,7 @@ final class CatalogListViewModel {
             }
             canLoadMore = cursors.contains(where: \.hasMore)
             state = .loaded
+            return false
         }
     }
 
@@ -231,11 +254,17 @@ final class CatalogListViewModel {
                 let source = cursor.source
                 let skip = cursor.nextSkip
                 group.addTask {
-                    do {
-                        let page = try await content.page(for: source, limit: limit, skip: skip)
-                        return (index, .success(page))
-                    } catch {
-                        return (index, .failure(CatalogListViewModel.widgetError(error)))
+                    // Forgetting the cached pages, as a change to Home's widgets does, cancels requests in flight: ask again.
+                    var tries = 1
+                    while true {
+                        do {
+                            let page = try await content.page(for: source, limit: limit, skip: skip)
+                            return (index, .success(page))
+                        } catch {
+                            let failure = CatalogListViewModel.widgetError(error)
+                            guard failure == .addon(.cancelled), !Task.isCancelled, tries < 4 else { return (index, .failure(failure)) }
+                            tries += 1
+                        }
                     }
                 }
             }
@@ -244,6 +273,8 @@ final class CatalogListViewModel {
             return collected.sorted { $0.0 < $1.0 }
         }
         guard current == generation else { return [] }
+        // A round cut short says nothing about its sources: none is dropped, and the same pages are asked for again.
+        for case (_, .failure(.addon(.cancelled))) in outcomes { throw WidgetSourceError.addon(.cancelled) }
 
         var nextCursors = cursors
         var seen = initial ? Set<String>() : Set(items.map(\.identity))

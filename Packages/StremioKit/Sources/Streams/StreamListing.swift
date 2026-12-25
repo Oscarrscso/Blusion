@@ -62,9 +62,9 @@ public struct StreamListing: Sendable, Equatable {
 
     public mutating func apply(_ response: AddonResponse<[AddonStream]>) {
         pending.removeAll { $0.id == response.addon.id }
+        failures.removeAll { $0.addon.id == response.addon.id }
         switch response.result {
         case .failure(let error):
-            failures.removeAll { $0.addon.id == response.addon.id }
             failures.append(Failure(addon: response.addon, error: error))
         case .success(let streams):
             if !order.contains(response.addon.id) { order.append(response.addon.id) }
@@ -125,9 +125,10 @@ public struct StreamListing: Sendable, Equatable {
             if var existing = best[entry.key] {
                 if StreamRanking.isOrdered(candidate, before: existing, preferences: preferences) {
                     var winner = candidate
-                    winner.alsoProvidedBy = existing.alsoProvidedBy + [existing.addon]
+                    winner.alsoProvidedBy = (existing.alsoProvidedBy + [existing.addon]).filter { $0.id != entry.addon.id }
                     best[entry.key] = winner
-                } else {
+                } else if existing.addon.id != entry.addon.id, !existing.alsoProvidedBy.contains(where: { $0.id == entry.addon.id }) {
+                    // An addon can list one file twice. It is still one addon.
                     existing.alsoProvidedBy.append(entry.addon)
                     best[entry.key] = existing
                 }

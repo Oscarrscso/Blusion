@@ -10,6 +10,15 @@ enum UpNextTiming {
     /// A video shorter than this gets no Up Next: most of it would be its last minute.
     static let minimumLength: TimeInterval = 180
 
+    /// The Next Episode button comes up this long before the end, whether or not the next episode is ready.
+    static let promptLead: TimeInterval = 45
+
+    /// The button's own stretch at the end; never for a video shorter than `minimumLength`.
+    static func isInPromptLead(position: TimeInterval, duration: TimeInterval?) -> Bool {
+        guard let duration, duration.isFinite, duration >= minimumLength, position.isFinite else { return false }
+        return duration - position <= promptLead
+    }
+
     /// - Parameters:
     ///   - position: the playhead, not a scrub's preview.
     ///   - creditsToEnd: marked end credits that run to the end are playing.

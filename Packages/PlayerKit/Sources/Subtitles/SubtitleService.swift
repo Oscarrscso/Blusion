@@ -51,7 +51,9 @@ public struct SubtitleOption: Sendable, Equatable, Identifiable {
         self.format = format ?? FileFormat.detect(url)
         let text = "\(id) \(title) \(url.lastPathComponent)"
         self.isForced = isForced ?? SubtitleOption.marks(text, #"\bforced\b|\bforeign[ ._-]?parts?\b"#)
-        self.isHearingImpaired = isHearingImpaired ?? SubtitleOption.marks(text, #"\b(sdh|cc|hi|hoh)\b|hearing[ ._-]?impaired"#)
+        // On a Hindi file "hi" is the language.
+        let marks = LanguageCodes.normalise(language) == "hin" ? #"\b(sdh|cc|hoh)\b"# : #"\b(sdh|cc|hi|hoh)\b"#
+        self.isHearingImpaired = isHearingImpaired ?? SubtitleOption.marks(text, marks + #"|hearing[ ._-]?impaired"#)
     }
 
     /// The file names tags in words: "Movie.2020.en.forced.srt", "English SDH".

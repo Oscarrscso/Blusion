@@ -195,7 +195,7 @@ struct PersonView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Theme.Spacing.l)
             } else if model.sections.isEmpty {
-                Text(model.credits.isEmpty ? "No credits yet." : "No credits match these filters.")
+                Text(model.creditsFailed ? "TMDb could not load the credits." : model.credits.isEmpty ? "No credits yet." : "No credits match these filters.")
                     .appFont(.medium)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, Theme.Spacing.s)

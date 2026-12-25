@@ -96,7 +96,7 @@ final class SearchViewModel {
     func shufflePick() { pickSeed = Int.random(in: Int.min...Int.max) }
 
     var filter = SearchResultFilter() {
-        didSet { if filter.genres != oldValue.genres { resolveGenreFilters() } }
+        didSet { if filter.genres != oldValue.genres { resolveGenreFilters(retrying: true) } }
     }
     var sections: [Section] = [] { didSet { resolveGenreFilters() } }
     var failures: [Failure] = []
@@ -182,6 +182,11 @@ final class SearchViewModel {
         self.debounce = debounce
         self.history = store
         self.recentQueries = Self.normalised(store.load())
+    }
+
+    /// Whether the search for these words is under way. One whose caller was cancelled is not, whatever its phase still says.
+    func isRunning(_ term: String) -> Bool {
+        activeTerm == term && task?.isCancelled != true && (phase == .searching || aiPhase == .searching)
     }
 
     var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }

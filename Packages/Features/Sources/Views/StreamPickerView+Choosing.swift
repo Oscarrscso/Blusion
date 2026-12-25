@@ -16,6 +16,11 @@ extension StreamPickerView {
             cancelPreparation()
             if isSame, !automatically { return }
         }
+        // Auto Pick is still waiting for the addons: a stream tapped meanwhile is the viewer's choice.
+        if model.isAutoPicking {
+            autoPickTask?.cancel()
+            isOpeningPlayer = false
+        }
         guard !isOpeningPlayer else { return }
         isOpeningPlayer = true
         clearFailedPreparation()
@@ -144,7 +149,8 @@ extension StreamPickerView {
         autoPickTask?.cancel()
         autoPickTask = Task {
             guard let choice = await model.autoPickBest(), !Task.isCancelled, let item = model.autoPickedStream else {
-                isOpeningPlayer = false
+                // Whoever called it off has reset the picker, and may be opening another stream by now.
+                if !Task.isCancelled { isOpeningPlayer = false }
                 return
             }
             if case .play = choice { preparingViaAutoPick = true }

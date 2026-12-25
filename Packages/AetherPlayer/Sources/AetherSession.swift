@@ -176,7 +176,7 @@ public final class AetherSession {
         trace.note("loaded route=\(engine.videoRoute.rawValue) \(engine.sourceVideoWidth)x\(engine.sourceVideoHeight) "
                    + "\(engine.sourceVideoCodecName ?? "-") \(engine.sourceVideoBitrate / 1_000_000) Mbit/s wantsPlay=\(wantsPlaying)")
         #endif
-        if wantsPlaying { engine.play() }
+        if wantsPlaying { startPlaying() }
         let tracks = currentTracks()
         lastTracks = tracks
         let duration = engine.duration.isFinite && engine.duration > 0 ? engine.duration : nil
@@ -206,7 +206,13 @@ public final class AetherSession {
         trace.note(paused ? "pause" : "play ahead=\(bufferedAhead.map { String(format: "%.1f", $0) } ?? "-")")
         #endif
         guard isLoaded else { return }   // applied in didLoad
-        if paused { engine.pause() } else { engine.play() }
+        if paused { engine.pause() } else { startPlaying() }
+    }
+
+    /// The audio session is activated at each start, as AVEngine does: the engine this one replaced deactivates it as it shuts down.
+    private func startPlaying() {
+        Self.activateAudioSession()
+        engine.play()
     }
 
     public func seek(to position: TimeInterval) async {

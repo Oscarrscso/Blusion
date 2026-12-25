@@ -159,11 +159,34 @@ extension KeyedDecodingContainer {
 
 enum LenientURL {
     static func parse(_ text: String) -> URL? {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let url = url(from: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty else { return nil }
         return url
     }
+
+    /// `URL(string:)` escapes the whole text again when one character needs it, so a link with both escapes and a bare space
+    /// ("…/The%20Film (2020).mkv?sig=a%2Bb") would point elsewhere. Only what is not already escaped is escaped here.
+    private static func url(from text: String) -> URL? {
+        guard text.contains("%"), let authority = text.range(of: "://"),
+              let path = text[authority.upperBound...].firstIndex(where: { "/?#".contains($0) }),
+              URL(string: text, encodingInvalidCharacters: false) == nil else { return URL(string: text) }
+        var escaped = String(text[..<path])
+        var rest = text[path...]
+        while let character = rest.first {
+            let isEscape = character == "%" && rest.dropFirst().prefix(2).count == 2
+                && rest.dropFirst().prefix(2).allSatisfy { $0.isASCII && $0.isHexDigit }
+            if isEscape || character.unicodeScalars.allSatisfy(allowed.contains) {
+                escaped.append(character)
+            } else {
+                escaped += String(character).addingPercentEncoding(withAllowedCharacters: CharacterSet()) ?? ""
+            }
+            rest = rest.dropFirst()
+        }
+        return URL(string: escaped)
+    }
+
+    private static let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#@!$&'()*+,;=")
 }
 
 /// Thrown by model initialisers for items that must be dropped (they never fail a whole response).

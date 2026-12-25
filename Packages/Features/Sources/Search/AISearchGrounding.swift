@@ -53,14 +53,22 @@ enum AISearchGrounding {
         var filters = DescribedSearch.reading(rest)
         let restWords = words(rest)
         if restWords.isDisjoint(with: kindWords) { filters.kind = nil }
-        for genre in impliedGenres(in: restWords) where !filters.genres.contains(genre) { filters.genres.append(genre) }
+        let read = readWords(rest)
+        let implied = impliedGenres(in: read)
+        for genre in implied.wanted where !filters.genres.contains(genre) { filters.genres.append(genre) }
+        for genre in implied.ruledOut where !filters.genres.contains(genre) && !filters.excludedGenres.contains(genre) {
+            filters.excludedGenres.append(genre)
+        }
         if filters.earliestYear == nil, filters.latestYear == nil { (filters.earliestYear, filters.latestYear) = era(in: restWords, now: now) }
         // One bare year is the release year ("best movies of 2023"), once titles that hold a year are taken out.
         let years = restWords.compactMap(Int.init).filter { (1900...2100).contains($0) }
         if filters.earliestYear == nil, filters.latestYear == nil, years.count == 1 { (filters.earliestYear, filters.latestYear) = (years[0], years[0]) }
-        let negated = hasNegation(rest)
-        let excluded = negated ? reading.excludedTopics.filter { sharesWord($0, with: rest) } : []
-        filters.moods = themes(reading.themes + filters.moods, in: rest, excluding: excluded)
+        // What the words rule out is never a theme, whether or not the model said so: "movies without violence" asked for violence.
+        let ruledOut = Set(read.filter(\.isRuledOut).map(\.word))
+        var excluded = hasNegation(rest) ? reading.excludedTopics.filter { sharesWord($0, with: rest) } : []
+        for topic in ruledOutTopics(in: read) where !excluded.contains(where: { sharesWord($0, with: topic) }) { excluded.append(topic) }
+        let candidates = (reading.themes + filters.moods).filter { !words($0).isSubset(of: ruledOut) }
+        filters.moods = themes(candidates, in: rest, excluding: excluded)
         let judged = judgement(in: rest)
         // Words the model left out still count: "mind bending films" is searched for "mind bending", not for any film.
         if filters.moods.isEmpty, !judged.isEmpty, !(titlesFromWords && titleLike) {
@@ -89,11 +97,15 @@ enum AISearchGrounding {
     static func judgement(in rest: String) -> String {
         var kept: [String] = []
         var previous = ""
+        var read = readWords(rest)[...]
         for token in rest.split(whereSeparator: \.isWhitespace) {
             let parts = normalized(String(token)).split(separator: " ").map(String.init)
+            // What the search rules out is not something a synopsis should show.
+            let isRuledOut = read.prefix(parts.count).contains { $0.isRuledOut || negations.contains($0.word) }
+            read = read.dropFirst(parts.count)
             // Who is watching is no part of the story ("with my girlfriend").
             defer { previous = parts.last ?? previous }
-            guard !["my", "our", "your", "his", "her", "their"].contains(previous) else { continue }
+            guard !isRuledOut, !["my", "our", "your", "his", "her", "their"].contains(previous) else { continue }
             guard parts.contains(where: { part in
                 !factWords.contains(part) && !TMDbDiscoverQuery.genreWords.contains(part) && languages[part] == nil
                     && Int(part) == nil && !isYearOrDecade(part)
@@ -108,7 +120,7 @@ enum AISearchGrounding {
     /// thrillers, "feel-good films about brothers" on comedies and family films). They pick where to look, never what to keep:
     /// the model still checks every candidate. Two at most, the most often implied first. Empty when nothing implies one.
     static func poolGenres(in text: String) -> [String] {
-        let list = normalized(text).split(separator: " ").map(String.init)
+        let list = readWords(text).filter { !$0.isRuledOut }.map(\.word)
         var votes: [String: Int] = [:]
         var order: [String] = []
         let phrases = zip(list, list.dropFirst()).map { "\($0) \($1)" } + list
@@ -143,9 +155,11 @@ enum AISearchGrounding {
     static func mightBeTitle(_ text: String) -> Bool {
         guard !DescribedSearch.readsLikeDescription(text), referenceTitles([], in: text).isEmpty else { return false }
         let list = normalized(text).split(separator: " ").map(String.init)
+        // Signs alone describe nothing, and some are titles ("$", "!!!").
+        if list.isEmpty { return text.contains { !$0.isWhitespace } }
         // Filler alone ("something to watch tonight") names no title, though one word of it may ("Her", "Us"), and a year alone
         // may be one ("1917").
-        guard !list.isEmpty, list.count == 1 || !list.allSatisfy(factWords.contains), Set(list).isDisjoint(with: kindWords),
+        guard list.count == 1 || !list.allSatisfy(factWords.contains), Set(list).isDisjoint(with: kindWords),
               language(in: Set(list)) == nil,
               DescribedSearch.reading(text).genres.isEmpty,
               (list.count == 1 && Int(list[0]) != nil) || !list.contains(where: isYearOrDecade) else { return false }
@@ -394,7 +408,7 @@ enum AISearchGrounding {
     static func language(in words: Set<String>) -> String? { words.lazy.compactMap { languages[$0] }.first }
     /// The first language the words name, in the order typed ("korean anime" is Korean).
     static func language(inOrder text: String) -> String? {
-        normalized(text).split(separator: " ").lazy.compactMap { languages[String($0)] }.first
+        readWords(text).lazy.filter { !$0.isRuledOut }.compactMap { languages[$0.word] }.first
     }
 
     /// Whether every word of the search is a story topic, with no filler, genre, kind or date beside it ("zombies", "time
@@ -404,8 +418,11 @@ enum AISearchGrounding {
         return !all.isEmpty && topicWords(in: text).count == all.count
     }
 
-    private static func impliedGenres(in words: Set<String>) -> [String] {
-        Array(Set(words.compactMap { genreHints[$0] })).sorted()
+    /// A word that only says its genre rules the genre out too ("not scary"); one that hints at it does not ("no aliens").
+    private static func impliedGenres(in words: [ReadWord]) -> (wanted: [String], ruledOut: [String]) {
+        let wanted = Set(words.filter { !$0.isRuledOut }.compactMap { genreHints[$0.word] })
+        let ruledOut = Set(words.filter { $0.isRuledOut && genreAdjectives.contains($0.word) }.compactMap { genreHints[$0.word] })
+        return (wanted.sorted(), ruledOut.subtracting(wanted).sorted())
     }
 
     /// "Classic" is everything before 1980, "recent" or "latest" the last four years. Nil without such a word.
@@ -417,8 +434,60 @@ enum AISearchGrounding {
         return (nil, nil)
     }
 
-    static func hasNegation(_ text: String) -> Bool {
-        !words(text).isDisjoint(with: ["no", "not", "without", "except", "excluding", "nothing", "never", "avoid"])
+    /// The words that rule out what follows them.
+    private static let negations: Set<String> = ["no", "not", "without", "except", "excluding", "nothing", "never", "avoid"]
+
+    static func hasNegation(_ text: String) -> Bool { !words(text).isDisjoint(with: negations) }
+
+    /// A word of the search, and whether the words before it rule it out.
+    struct ReadWord: Sendable, Equatable {
+        let word: String
+        var isRuledOut = false
+    }
+
+    /// The words in order, each told apart from those ruled out. "Without" and "no" rule out a whole topic ("without time travel"), "not"
+    /// and "nothing" the one word after them ("not sad Christmas films"); "or" carries on to the next. A fact or a comma ends it.
+    static func readWords(_ text: String) -> [ReadWord] {
+        enum Reach { case word, topic }
+        var reach: Reach?
+        var last: Reach?
+        var read: [ReadWord] = []
+        for token in text.split(whereSeparator: \.isWhitespace) {
+            for word in normalized(String(token)).split(separator: " ").map(String.init) {
+                if negations.contains(word) {
+                    reach = ["not", "nothing", "never"].contains(word) ? .word : .topic
+                } else if ["or", "nor"].contains(word) {
+                    reach = last
+                } else if ["a", "an", "any", "the", "too", "so", "very", "that", "really"].contains(word) {
+                    // Said between the two; "too" of "not too sad" goes with it.
+                    read.append(ReadWord(word: word, isRuledOut: reach != nil))
+                    continue
+                } else if !factWords.contains(word), !["but", "though", "although", "just"].contains(word) {
+                    read.append(ReadWord(word: word, isRuledOut: reach != nil))
+                    last = reach
+                    let endsPhrase = TMDbDiscoverQuery.genreWords.contains(word) && !["science", "sci"].contains(word)
+                    if reach == .word || endsPhrase { reach = nil }
+                    continue
+                } else {
+                    (reach, last) = (nil, nil)
+                }
+                read.append(ReadWord(word: word))
+            }
+            if let end = token.last, ",;.".contains(end) { reach = nil }
+        }
+        return read
+    }
+
+    /// The story topics the words rule out ("violence", "time travel"), each run of words one topic.
+    private static func ruledOutTopics(in read: [ReadWord]) -> [String] {
+        var topics: [[String]] = [[]]
+        for entry in read {
+            let isTopic = entry.isRuledOut && !factWords.contains(entry.word) && !TMDbDiscoverQuery.genreWords.contains(entry.word)
+                && genreHints[entry.word] == nil && languages[entry.word] == nil && Int(entry.word) == nil && !isYearOrDecade(entry.word)
+                && !["too", "so", "very", "really"].contains(entry.word)
+            if isTopic { topics[topics.count - 1].append(entry.word) } else if topics.last?.isEmpty == false { topics.append([]) }
+        }
+        return topics.filter { !$0.isEmpty }.map { $0.joined(separator: " ") }
     }
 
     /// Lower case, accents dropped, everything but letters and digits a single space.

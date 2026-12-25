@@ -44,10 +44,15 @@ public actor TraktSync {
     static let fullPullInterval: TimeInterval = 6 * 3600
     /// A paused record this much newer than the removal that should clear it is still taken for the same one: the clocks differ.
     static let clockSlack: TimeInterval = 5
+    /// A change made elsewhere this long after one still waiting here wins over it. Longer than `clockSlack`: a title saved and removed
+    /// again within seconds must not come back because Trakt's clock is ahead.
+    static let conflictSlack: TimeInterval = 60
     /// An unforced sync removes at most this many titles at once, or half of what Trakt held when that is more. An answer that asks for
     /// more (a list cut short by a failing server reads the same as a cleared account) is left for a sync the user asks for. A smaller
     /// mistake mends itself: what was removed for it is still on Trakt, and the next read brings it back.
     static let largestQuietRemoval = 20
+    /// How long after a title was watched its leaving the watchlist is put down to that: Trakt removes a title once any of it is watched.
+    static let watchedRemovalWindow: TimeInterval = 15 * 60
 
     private let account: TraktAccount
     private let library: any LibraryStore
@@ -65,6 +70,8 @@ public actor TraktSync {
     private var running: Task<Summary, Error>?
     private var scheduled: Task<Void, Never>?
     private var lastCheck = Date.distantPast
+    /// Counts the times everything known of Trakt was dropped, so a read that was under way then is not taken for a complete one.
+    private var forgotten = 0
     /// Failed syncs in a row, for the growing pause between retries.
     private var failures = 0
     /// What holds scheduled syncs back.
@@ -102,7 +109,7 @@ public actor TraktSync {
     func titlesSaved(_ items: [LibraryItem]) async {
         guard !items.isEmpty else { return }
         await load()
-        let signedIn = await account.isSignedIn()
+        let signedIn = await isSignedIn()
         for item in items {
             state.removedSaved[item.id] = nil
             state.collected.remove(item.id)
@@ -118,7 +125,7 @@ public actor TraktSync {
         let date = now()
         state.removedSaved[id] = date
         let wasCollected = state.collected.remove(id) != nil
-        if !wasCollected, await account.isSignedIn(), let operation = TraktSyncOperation(kind: .unsave, identity: id, at: date) {
+        if !wasCollected, await isSignedIn(), let operation = TraktSyncOperation(kind: .unsave, identity: id, at: date) {
             enqueue(operation)
         }
         await changed()
@@ -129,7 +136,7 @@ public actor TraktSync {
     func progressSaved(_ records: [WatchProgress], previous: [WatchProgress]) async {
         guard !records.isEmpty else { return }
         await load()
-        let signedIn = await account.isSignedIn()
+        let signedIn = await isSignedIn()
         let before = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let date = now()
         for record in records {
@@ -166,7 +173,7 @@ public actor TraktSync {
     func progressRemoved(_ records: [WatchProgress]) async {
         guard !records.isEmpty else { return }
         await load()
-        let signedIn = await account.isSignedIn()
+        let signedIn = await isSignedIn()
         let date = now()
         for record in records {
             if record.isWatched {
@@ -185,7 +192,7 @@ public actor TraktSync {
         await load()
         let date = now()
         if let seriesID { state.removedPlayback["series/\(seriesID)"] = date }
-        recordPlaybackRemoval(identity, at: date, signedIn: await account.isSignedIn())
+        recordPlaybackRemoval(identity, at: date, signedIn: await isSignedIn())
         await changed()
     }
 
@@ -200,6 +207,7 @@ public actor TraktSync {
         state.operations.removeAll { $0.slot == .saved }
         state.removedSaved = [:]
         state.syncedSaved = []
+        state.sentSaved = []
         state.collected = []
         readEverythingNext()
         await persist()
@@ -212,6 +220,7 @@ public actor TraktSync {
         state.unwatched = [:]
         state.removedPlayback = [:]
         state.syncedWatched = []
+        state.sentWatched = []
         readEverythingNext()
         await persist()
     }
@@ -222,6 +231,30 @@ public actor TraktSync {
         state.activities = nil
         state.lastFullPull = nil
         lastCheck = .distantPast
+        forgotten += 1
+    }
+
+    /// Whether somebody is signed in to Trakt. A sign-in to another account can arrive from another device through iCloud Keychain: what
+    /// was known of the last account's lists, and the changes meant for it, are dropped first. Otherwise everything the new account does
+    /// not hold would be taken for removed.
+    private func isSignedIn() async -> Bool {
+        guard let signIn = await account.signIn() else { return false }
+        if state.signIn != signIn.id {
+            forgetAccount()
+            state.signIn = signIn.id
+        }
+        return true
+    }
+
+    private func forgetAccount() {
+        state.operations = []
+        state.syncedSaved = []
+        state.syncedWatched = []
+        state.sentSaved = []
+        state.sentWatched = []
+        state.watchedSaved = [:]
+        state.collected = []
+        readEverythingNext()
     }
 
     private static func isResumable(_ record: WatchProgress) -> Bool {
@@ -236,11 +269,16 @@ public actor TraktSync {
         guard !GhostMode.isOn else { return }
         if let index = state.operations.firstIndex(where: { $0.id == operation.id }) {
             let waiting = state.operations.remove(at: index)
-            let traktHasIt = operation.slot == .saved ? state.syncedSaved.contains(operation.identity)
-                                                      : state.syncedWatched.contains(operation.identity)
+            let traktHasIt = operation.slot == .saved
+                ? state.syncedSaved.contains(operation.identity) || state.sentSaved.contains(operation.identity)
+                : traktHasWatch(operation.identity)
             if waiting.attempts == 0, waiting.kind == operation.inverse, traktHasIt == operation.isAddition { return }
         }
         state.operations.append(operation)
+    }
+
+    private func traktHasWatch(_ identity: String) -> Bool {
+        state.syncedWatched.contains(identity) || state.sentWatched.contains(identity)
     }
 
     /// After a change made here: the state is saved, and the queue is sent shortly.
@@ -315,7 +353,7 @@ public actor TraktSync {
 
     private func runSync(force: Bool, sendingLocalOnly: Bool) async throws -> Summary {
         await load()
-        guard await account.isSignedIn(), !GhostMode.isOn else { return Summary() }
+        guard await isSignedIn(), !GhostMode.isOn else { return Summary() }
         var summary = Summary()
         do {
             if force || now().timeIntervalSince(lastCheck) >= Self.checkInterval {
@@ -331,7 +369,9 @@ public actor TraktSync {
             schedule(refreshing: sent)
         } catch {
             if GhostMode.isOn { lastCheck = .distantPast; return summary }
-            if let error = error as? TraktAccountError, Self.needsSignIn(error) {
+            // A token another device refreshed ends the requests out at that moment, not the sign-in.
+            let signedInAgain = if error as? TraktAccountError == .credentialsChanged { await isSignedIn() } else { false }
+            if let error = error as? TraktAccountError, Self.needsSignIn(error), !signedInAgain {
                 pause = .needsSignIn
             } else {
                 failures += 1
@@ -357,34 +397,57 @@ public actor TraktSync {
     // MARK: Reading Trakt
 
     private func pull(force: Bool, sendingLocalOnly: Bool, into summary: inout Summary) async throws {
+        let reading = forgotten
+        let signIn = state.signIn
         let activities = try await account.lastActivities()
         guard !GhostMode.isOn else { return }
         lastCheck = now()
         let known = state.activities
         let full = force || state.lastFullPull.map { now().timeIntervalSince($0) >= Self.fullPullInterval } ?? true
+        let readsWatched = full || known?.watched != activities.watched
+        var history: [TraktWatchedItem]?
         if full || known?.watchlist != activities.watchlist || known?.collection != activities.collection {
             async let listed = account.watchlistEntries()
             async let owned = account.collectionEntries()
             let (watchlist, collection) = try await (listed, owned)
-            guard await account.isSignedIn() else { throw TraktAccountError.needsSignIn }
+            // Something left the watchlist: whether it was watched since tells Trakt's own tidying from a removal.
+            if readsWatched, !state.syncedSaved.isSubset(of: watchlist.map(\.identity)) {
+                guard !GhostMode.isOn else { return }
+                history = try await account.watched()
+            }
+            try await checkSameSignIn(signIn)
             guard !GhostMode.isOn else { return }
+            if let history { noteWatchedSaved(history) }
             await mergeSaved(watchlist: watchlist, collection: collection, force: force, sendingLocalOnly: sendingLocalOnly, into: &summary)
-            var seen = state.activities ?? TraktLastActivities()
-            seen.watchlist = activities.watchlist
-            seen.collection = activities.collection
-            state.activities = seen
+            if reading == forgotten {
+                var seen = state.activities ?? TraktLastActivities()
+                seen.watchlist = activities.watchlist
+                seen.collection = activities.collection
+                state.activities = seen
+            }
             await persist()
         }
-        if full || known?.watched != activities.watched {
+        if readsWatched {
             guard !GhostMode.isOn else { return }
-            let watched = try await account.watched()
-            guard await account.isSignedIn() else { throw TraktAccountError.needsSignIn }
+            let watched: [TraktWatchedItem]
+            if let history { watched = history } else { watched = try await account.watched() }
+            try await checkSameSignIn(signIn)
             guard !GhostMode.isOn else { return }
+            noteWatchedSaved(watched)
             await mergeWatched(watched, force: force, sendingLocalOnly: sendingLocalOnly, into: &summary)
         }
-        state.activities = activities
-        if full { state.lastFullPull = now() }
+        // Cleared here meanwhile: the next sync reads it all again.
+        if reading == forgotten {
+            state.activities = activities
+            if full { state.lastFullPull = now() }
+        }
         await persist()
+    }
+
+    /// Before an answer is merged: it is the answer of the account signed in now.
+    private func checkSameSignIn(_ signIn: String?) async throws {
+        guard await isSignedIn() else { throw TraktAccountError.needsSignIn }
+        guard state.signIn == signIn else { throw TraktAccountError.credentialsChanged }
     }
 
     /// A title Trakt holds comes back here unless it was removed here at or after Trakt's date for it. Without a date from Trakt, the
@@ -395,15 +458,38 @@ public actor TraktSync {
         return remoteDate > removedAt
     }
 
+    /// Remembers the watchlist's titles with a watch that is new since Trakt was last read (see `TraktSyncState.watchedSaved`).
+    private func noteWatchedSaved(_ history: [TraktWatchedItem]) {
+        let date = now()
+        let lastRead = state.activities?.watched ?? .distantPast
+        state.watchedSaved = state.watchedSaved.filter { date.timeIntervalSince($0.value) < Self.watchedRemovalWindow }
+        for item in history where !state.syncedWatched.contains(item.identity) || item.watchedAt > lastRead {
+            let title = LibraryItem.identity(type: item.preview.type, contentID: item.preview.id)
+            if state.syncedSaved.contains(title) { state.watchedSaved[title] = date }
+        }
+    }
+
     /// Whether an unforced sync may apply this many removals, see `largestQuietRemoval`.
     private static func isPlausible(removals: Int, knownCount: Int, force: Bool) -> Bool {
         force || removals <= max(largestQuietRemoval, knownCount / 2)
+    }
+
+    /// Takes removals off the queue that Trakt's date shows were followed by the same title being added again elsewhere: made offline,
+    /// they would delete what is newer than they are.
+    private func dropOutdated(_ kind: TraktSyncOperation.Kind, since remote: [(identity: String, date: Date)]) {
+        guard state.operations.contains(where: { $0.kind == kind }) else { return }
+        let dates = Dictionary(remote.map { ($0.identity, $0.date) }, uniquingKeysWith: max)
+        state.operations.removeAll { operation in
+            guard operation.kind == kind, let added = dates[operation.identity] else { return false }
+            return added > operation.at.addingTimeInterval(Self.conflictSlack)
+        }
     }
 
     private func mergeSaved(watchlist: [TraktSavedItem], collection: [TraktSavedItem], force: Bool, sendingLocalOnly: Bool,
                             into summary: inout Summary) async {
         let local = await library.all()
         var here = Set(local.map(\.id))
+        dropOutdated(.unsave, since: watchlist.compactMap { item in item.addedAt.map { (item.identity, $0) } })
         let waiting = Set(state.operations.filter { $0.slot == .saved }.map(\.identity))
         let listed = Set(watchlist.map(\.identity))
         let owned = Set(collection.map(\.identity))
@@ -431,11 +517,19 @@ public actor TraktSync {
         summary.savedAdded += additions.count
 
         // Titles this device has and Trakt's watchlist does not.
+        let date = now()
         var removals: [String] = []
         for item in local where !listed.contains(item.id) && !waiting.contains(item.id) {
             if state.syncedSaved.contains(item.id) {
                 // It was on the watchlist when Trakt was last read: it was removed somewhere else. The collection may still hold it.
-                if owned.contains(item.id) { state.collected.insert(item.id) } else { removals.append(item.id) }
+                if owned.contains(item.id) {
+                    state.collected.insert(item.id)
+                } else if let watched = state.watchedSaved[item.id], date.timeIntervalSince(watched) < Self.watchedRemovalWindow {
+                    // Trakt dropped it because it was watched. The user still has it saved.
+                    state.syncedSaved.remove(item.id)
+                } else {
+                    removals.append(item.id)
+                }
             } else if owned.contains(item.id) {
                 // Here because the collection holds it. It is not sent to the watchlist.
                 state.collected.insert(item.id)
@@ -454,9 +548,11 @@ public actor TraktSync {
             // Not believed this time: nothing is removed, and what Trakt held before is still remembered for the next read.
             state.syncedSaved.formUnion(listed)
         }
+        state.sentSaved = []
     }
 
     private func mergeWatched(_ remote: [TraktWatchedItem], force: Bool, sendingLocalOnly: Bool, into summary: inout Summary) async {
+        dropOutdated(.unwatched, since: remote.map { ($0.identity, $0.watchedAt) })
         let waiting = Set(state.operations.filter { $0.slot == .watched }.map(\.identity))
         let watchedOnTrakt = Set(remote.map(\.identity))
         let existing = await progress.progress(for: remote.map(\.identity))
@@ -475,6 +571,12 @@ public actor TraktSync {
             updates.append(record)
             byID[item.identity] = record
             state.unwatched[item.identity] = nil
+        }
+        // A position waiting since before the title was finished elsewhere would put it back on Continue Watching.
+        let finished = Dictionary(updates.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: { first, _ in first })
+        state.operations.removeAll { operation in
+            guard operation.kind == .progress, let watched = finished[operation.identity] else { return false }
+            return watched > operation.at
         }
         await progress.save(updates)
         summary.watchedAdded += updates.count
@@ -496,6 +598,7 @@ public actor TraktSync {
         } else {
             state.syncedWatched.formUnion(watchedOnTrakt)
         }
+        state.sentWatched = []
     }
 
     // MARK: Sending
@@ -515,31 +618,34 @@ public actor TraktSync {
         let saves = due(.save)
         if let count = try await deliver(saves, { try await self.account.addToWatchlist(saves.map(\.preview)) }) {
             summary.savedSent += count
-            state.syncedSaved.formUnion(saves.map(\.identity))
+            state.sentSaved.formUnion(saves.map(\.identity))
             sent = true
         }
         let unsaves = due(.unsave)
         if let count = try await deliver(unsaves, { try await self.account.removeFromWatchlist(unsaves.map(\.preview)) }) {
             summary.savedSent += count
             state.syncedSaved.subtract(unsaves.map(\.identity))
+            state.sentSaved.subtract(unsaves.map(\.identity))
             sent = true
         }
         // A watch Trakt already has is not sent again: each one sent counts as another play.
         let watches = due(.watched)
-        let fresh = watches.filter { !state.syncedWatched.contains($0.identity) }
-        finish(watches.filter { state.syncedWatched.contains($0.identity) })
+        let fresh = watches.filter { !traktHasWatch($0.identity) }
+        finish(watches.filter { traktHasWatch($0.identity) })
         if let count = try await deliver(fresh, { try await self.account.addToHistory(fresh.map(\.watchedItem)) }) {
             summary.watchedSent += count
             // Trakt has them now, so undoing and redoing one before the next pull sends nothing, not a second play.
-            state.syncedWatched.formUnion(fresh.map(\.identity))
+            state.sentWatched.formUnion(fresh.map(\.identity))
             sent = true
         }
         let unwatches = due(.unwatched)
         if let count = try await deliver(unwatches, { try await self.account.removeFromHistory(unwatches.map(\.watchedItem)) }) {
             summary.watchedSent += count
             state.syncedWatched.subtract(unwatches.map(\.identity))
+            state.sentWatched.subtract(unwatches.map(\.identity))
             sent = true
         }
+        try await dropOutdatedPositions(due(.progress), at: date)
         for operation in due(.progress) {
             let delivered = try await deliver([operation]) {
                 try await self.account.savePlayback(operation.watchedItem, progress: operation.progress ?? 0)
@@ -571,6 +677,17 @@ public actor TraktSync {
         return sent
     }
 
+    /// Trakt dates a position when it arrives, so one that waited offline would replace a newer one from another device. Positions sent
+    /// soon after they were made need no such check.
+    private func dropOutdatedPositions(_ positions: [TraktSyncOperation], at date: Date) async throws {
+        let late = positions.filter { date.timeIntervalSince($0.at) > Self.conflictSlack }
+        guard !late.isEmpty else { return }
+        let paused = Dictionary(try await account.playback().map { ($0.id, $0.pausedAt) }, uniquingKeysWith: max)
+        finish(late.filter { operation in
+            paused[operation.identity].map { $0 > operation.at.addingTimeInterval(Self.conflictSlack) } ?? false
+        })
+    }
+
     /// Sends one batch and takes its operations off the queue. Returns what the request returned, or nil when there was nothing to
     /// send or Trakt refused it for good (the batch is then dropped: sending it again would be refused again). A failure worth another
     /// try marks the batch as possibly received and is thrown, as is anything that needs a new sign-in.
@@ -591,6 +708,10 @@ public actor TraktSync {
             finish(operations)
             await persist()
             return count
+        } catch TraktAccountError.credentialsChanged {
+            // The sign-in changed while the request was out: Trakt may have taken it, so the attempt stays counted.
+            await persist()
+            throw TraktAccountError.credentialsChanged
         } catch let error as TraktAccountError where Self.needsSignIn(error) {
             // Refused before anything was done: Trakt has certainly not seen these.
             countAttempt(operations, by: -1)
@@ -663,13 +784,8 @@ public actor TraktSync {
         scheduled = nil
         // A sync still running finishes first (its next request is refused), so it cannot write the old account's lists back afterwards.
         _ = await running?.result
-        state.operations = []
-        state.syncedSaved = []
-        state.syncedWatched = []
-        state.collected = []
-        state.activities = nil
-        state.lastFullPull = nil
-        lastCheck = .distantPast
+        forgetAccount()
+        state.signIn = nil
         pause = .none
         failures = 0
         await persist()

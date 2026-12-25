@@ -74,7 +74,8 @@ final class AppRouter {
         let path = pathKey(for: tab)
         return titlePageDepths[path]?.contains(self[keyPath: path].count) ?? false
     }
-    /// Navigation values must wait until their stacks and destinations have appeared.
+    /// Navigation values must wait until their stacks and destinations have appeared. An addon link or a shortcut that opened the app has
+    /// chosen a screen of its own by then, so each of those clears it: the launch tab must not take that screen back.
     private var pendingLaunchRoute: LaunchRoute?
 
     init(route: LaunchRoute = .home) {
@@ -198,6 +199,7 @@ final class AppRouter {
     /// Search from a shortcut. An empty query opens the field; a query is submitted by Search when it appears.
     func showShortcutSearch(_ query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingLaunchRoute = nil
         searchPath = NavigationPath()
         tab = .search
         guard !trimmed.isEmpty else {
@@ -212,6 +214,7 @@ final class AppRouter {
 
     /// Library at its first page.
     func showLibraryRoot() {
+        pendingLaunchRoute = nil
         libraryPath = NavigationPath()
         tab = .library
     }
@@ -220,18 +223,21 @@ final class AppRouter {
     func showResume(_ candidate: ResumeCandidate) {
         let request = StreamRequest(type: candidate.type, id: candidate.contentID, title: candidate.title, poster: candidate.poster,
                                     season: candidate.season, episode: candidate.episode)
+        pendingLaunchRoute = nil
         homePath = NavigationPath([request])
         tab = .home
     }
 
     /// Blusion TV's guide, pushed on Home.
     func showBlusionTV() {
+        pendingLaunchRoute = nil
         homePath = NavigationPath([BlusionTVRoute()])
         tab = .home
     }
 
     /// A title opened from Spotlight, on Home. Detail loads the rest of the metadata.
     func showDetail(type: String, contentID: String) {
+        pendingLaunchRoute = nil
         homePath = NavigationPath([MetaPreview(id: contentID, type: type)])
         tab = .home
     }
@@ -246,6 +252,7 @@ final class AppRouter {
     func showWidgets() { showSettings(.widgets) }
 
     private func showSettings(_ screen: LaunchRoute.Sheet) {
+        pendingLaunchRoute = nil
         let page: SettingsDestination? = switch screen {
         case .settings: nil
         case .addons: .addons

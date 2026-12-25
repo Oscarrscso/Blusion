@@ -49,13 +49,15 @@ public final class AddonClient: Sendable {
 
     /// GET with a deadline, bounded retries and status mapping. 2xx returns; 404 is `notFound`; other statuses are `http`.
     /// `timeout` (nil: `configuration.timeout`) bounds the whole call, retries included, and is each attempt's own timeout.
-    public func get(_ url: URL, headers: [String: String] = [:], limits: FetchLimits? = nil, timeout: TimeInterval? = nil) async throws -> HTTPResult {
+    /// `reload` asks the server again even when an earlier answer may still be reused.
+    public func get(_ url: URL, headers: [String: String] = [:], limits: FetchLimits? = nil, timeout: TimeInterval? = nil,
+                    reload: Bool = false) async throws -> HTTPResult {
         let limits = limits ?? FetchLimits(maxBytes: configuration.maxBytes, maxRedirects: configuration.maxRedirects)
         let timeout = timeout ?? configuration.timeout
         let started = Date()
         do {
             let result = try await withDeadline(seconds: timeout) { [self] in
-                try await getWithRetries(url, headers: headers, limits: limits, timeout: timeout)
+                try await getWithRetries(url, headers: headers, limits: limits, timeout: timeout, reload: reload)
             }
             logger.log(.debug, "GET \(Redactor.redact(url)) -> \(result.response.statusCode) (\(result.data.count) B, \(Self.millis(since: started)) ms)")
             return result
@@ -119,11 +121,12 @@ public final class AddonClient: Sendable {
         return Int64(total.trimmingCharacters(in: .whitespaces))
     }
 
-    private func getWithRetries(_ url: URL, headers: [String: String], limits: FetchLimits, timeout: TimeInterval) async throws -> HTTPResult {
+    private func getWithRetries(_ url: URL, headers: [String: String], limits: FetchLimits, timeout: TimeInterval,
+                                reload: Bool) async throws -> HTTPResult {
         var attempt = 0
         while true {
             do {
-                return try await attemptOnce(url, headers: headers, limits: limits, timeout: timeout)
+                return try await attemptOnce(url, headers: headers, limits: limits, timeout: timeout, reload: reload)
             } catch let error as AddonError {
                 guard error.isRetryable, attempt < configuration.maxRetries else { throw error }
                 logger.log(.debug, "retry \(attempt + 1)/\(configuration.maxRetries) for \(Redactor.redact(url)) after \(error.shortDescription)")
@@ -134,9 +137,10 @@ public final class AddonClient: Sendable {
     }
 
     private func attemptOnce(_ url: URL, method: String = "GET", body: Data? = nil, headers: [String: String], limits: FetchLimits,
-                             timeout: TimeInterval) async throws -> HTTPResult {
+                             timeout: TimeInterval, reload: Bool = false) async throws -> HTTPResult {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { throw AddonError.invalidURL }
         var request = URLRequest(url: url, timeoutInterval: timeout)
+        if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.httpMethod = method
         request.httpBody = body
         request.setValue(configuration.userAgent, forHTTPHeaderField: "User-Agent")
@@ -182,8 +186,8 @@ extension AddonClient {
         return detail
     }
 
-    public func streams(base: URL, type: String, id: String) async throws -> [AddonStream] {
-        let result = try await get(try url(base, .stream, type, id), timeout: configuration.effectiveStreamTimeout)
+    public func streams(base: URL, type: String, id: String, reload: Bool = false) async throws -> [AddonStream] {
+        let result = try await get(try url(base, .stream, type, id), timeout: configuration.effectiveStreamTimeout, reload: reload)
         return try ResponseDecoder.streams(from: result.data)
     }
 

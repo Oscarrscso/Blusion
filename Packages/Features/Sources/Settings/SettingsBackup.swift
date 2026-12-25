@@ -22,8 +22,11 @@ enum SettingsBackup {
         OptimisationSettings.lowPerformanceWidgetsKey: false,
         ImageCachePolicy.diskMegabytesKey: ImageCachePolicy.defaultDiskMegabytes,
         GhostMode.defaultsKey: false,
-        "widgets.hidesRows": false,
+        hidesWidgetRowsKey: false,
+        ReviewSummaryModel.defaultsKey: ReviewSummaryModel.apple.rawValue,
     ]
+    /// The widgets page's own switch (`WidgetsManagerView`).
+    nonisolated static let hidesWidgetRowsKey = "widgets.hidesRows"
 
     struct InvalidBackup: LocalizedError {
         var errorDescription: String? { "Invalid settings file." }
@@ -95,6 +98,10 @@ enum SettingsBackup {
         if let value = root["general"] {
             guard let values = value as? [String: Any] else { throw InvalidBackup() }
             for (key, entry) in values {
+                if key == ReviewSummaryModel.defaultsKey {
+                    if let model = (entry as? String).flatMap(ReviewSummaryModel.init(rawValue:)) { general[key] = model.rawValue } else { skipped += 1 }
+                    continue
+                }
                 guard let expected = generalDefaults[key] as? NSNumber else { skipped += 1; continue }
                 guard let number = entry as? NSNumber,
                       (CFGetTypeID(number) == CFBooleanGetTypeID()) == (CFGetTypeID(expected) == CFBooleanGetTypeID()),

@@ -89,6 +89,11 @@ public struct TraktLastActivities: Sendable, Codable, Equatable {
     }
 }
 
+/// The sign-in in use. A new one, here or arriving through iCloud Keychain, has another id. Nil for one made before ids were kept.
+public struct TraktSignIn: Sendable, Equatable {
+    public let id: String?
+}
+
 /// OAuth credentials live only in the supplied SecretStore. Sync adds items; removals happen only through the explicit remove calls.
 public actor TraktAccount {
     public enum Keys {
@@ -105,9 +110,11 @@ public actor TraktAccount {
         let createdAt: Int
         var clientID: String?
         var redirectURI: String?
+        /// Names the sign-in this token came from, and stays the same when the token is refreshed.
+        var signInID: String?
 
         enum CodingKeys: String, CodingKey {
-            case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in", createdAt = "created_at", clientID, redirectURI
+            case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in", createdAt = "created_at", clientID, redirectURI, signInID
         }
 
         var expiresAt: Date { Date(timeIntervalSince1970: Double(createdAt) + Double(expiresIn)) }
@@ -182,6 +189,7 @@ public actor TraktAccount {
         var token = try token(from: result.data)
         token.clientID = pending.clientID
         token.redirectURI = pending.redirectURI
+        token.signInID = UUID().uuidString
         try Task.checkCancellation()
         let savedClientID = await settings.load().traktClientID
         guard pendingPKCE?.state == pending.state, pending.revision == credentialsRevision,
@@ -192,8 +200,13 @@ public actor TraktAccount {
     }
 
     public func isSignedIn() async -> Bool {
-        guard let token = try? await loadToken(), let clientID = await settings.load().traktClientID else { return false }
-        return token.clientID == clientID
+        await signIn() != nil
+    }
+
+    /// The sign-in in use, or nil when signed out.
+    public func signIn() async -> TraktSignIn? {
+        guard let token = try? await loadToken(), let clientID = await settings.load().traktClientID, token.clientID == clientID else { return nil }
+        return TraktSignIn(id: token.signInID)
     }
 
     /// Removes the local token immediately, then best-effort revokes the remote token.
@@ -262,10 +275,12 @@ public actor TraktAccount {
     private func allPages<Item>(_ path: String, extended: String = "full", decode: (Data) throws -> [Item]) async throws -> [Item] {
         var items: [Item] = []
         var page = 1
+        var pageCount = 1
         while true {
             let result = try await authorizedRequest(path: "\(path)?page=\(page)&limit=100&extended=\(extended)")
             items += try decode(result.data)
-            let pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? 1
+            // A later page that leaves the count out does not end the list: what is missing from it is taken for removed.
+            pageCount = result.response.headers["x-pagination-page-count"].flatMap(Int.init) ?? pageCount
             guard page < pageCount else { return items }
             page += 1
         }
@@ -370,10 +385,13 @@ public actor TraktAccount {
                     "redirect_uri": old.redirectURI ?? "urn:ietf:wg:oauth:2.0:oob", "grant_type": "refresh_token"]
         if old.redirectURI == nil { body["client_secret"] = clientSecret }
         let result = try await request(path: "oauth/token", clientID: clientID, body: body)
+        // A refused refresh token needs a new sign-in, whichever status says so. It says nothing of the request that wanted the token.
+        if [400, 401, 403].contains(result.response.statusCode) { throw TraktAccountError.network(.http(status: 401)) }
         try checkStatus(result)
         var token = try token(from: result.data)
         token.clientID = clientID
         token.redirectURI = old.redirectURI
+        token.signInID = old.signInID
         try Task.checkCancellation()
         guard revision == credentialsRevision else { throw TraktAccountError.credentialsChanged }
         try await save(token)

@@ -12,13 +12,16 @@ import FallbackPlayer
 @MainActor
 final class AppEnvironment {
     let services: AppServices
+    /// The saved library's Spotlight index, kept here as well because `services.library` wraps it for Trakt. Nil in UI tests.
+    let spotlight: SpotlightIndexingLibrary?
     /// The screen to open on (`BLUSION_ROUTE`, see `LaunchRoute`). Home unless a test or `scripts/snapshot.sh` asks for another.
     let launchRoute: LaunchRoute
     /// Nil in UI tests, which start with no addons, unless `BLUSION_SEED_DEFAULTS=1` (snapshots set it, so they show real catalogs).
     private let seeder: DefaultAddonSeeder?
 
-    private init(services: AppServices, launchRoute: LaunchRoute, seeder: DefaultAddonSeeder?) {
+    private init(services: AppServices, spotlight: SpotlightIndexingLibrary?, launchRoute: LaunchRoute, seeder: DefaultAddonSeeder?) {
         self.services = services
+        self.spotlight = spotlight
         self.launchRoute = launchRoute
         self.seeder = seeder
     }
@@ -196,7 +199,8 @@ final class AppEnvironment {
         DownloadBackgroundEvents.manager = downloadManager
         if !uiTesting { downloadManager.notifications = DownloadNotificationCenter() }
         Task { await downloadManager.start() }
-        let indexedLibrary: any LibraryStore = uiTesting ? library : SpotlightIndexingLibrary(library)
+        let spotlight = uiTesting ? nil : SpotlightIndexingLibrary(library)
+        let indexedLibrary: any LibraryStore = spotlight ?? library
         let services = AppServices(registry: registry, client: client, browse: browse, streams: streamService, subtitles: subtitleService,
             settings: settings, progress: progress, library: indexedLibrary,
                                    makeEngine: makeEngine, preloadStream: preloadStream, fallbackEngineLinked: true, aetherEngineLinked: true,
@@ -212,7 +216,7 @@ final class AppEnvironment {
         }
         let seedsDefaults = !uiTesting || environment["BLUSION_SEED_DEFAULTS"] == "1"
         let seeder = seedsDefaults ? DefaultAddonSeeder(registry: registry, flags: DefaultsFlagStore(defaults: settingsDefaults)) : nil
-        return AppEnvironment(services: services, launchRoute: LaunchRoute.parse(environment["BLUSION_ROUTE"]) ?? .home,
+        return AppEnvironment(services: services, spotlight: spotlight, launchRoute: LaunchRoute.parse(environment["BLUSION_ROUTE"]) ?? .home,
                               seeder: seeder)
     }
 

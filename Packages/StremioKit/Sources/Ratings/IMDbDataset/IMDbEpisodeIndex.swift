@@ -52,9 +52,20 @@ public actor IMDbEpisodeIndex {
         var handle: OpaquePointer?
         guard sqlite3_prepare_v2(session.db,
                                  "SELECT episode, episode_id FROM episodes WHERE parent_id = ?1 AND season = ?2",
-                                 -1, &handle, nil) == SQLITE_OK, let query = handle else { return nil }
+                                 -1, &handle, nil) == SQLITE_OK, let query = handle else {
+            discardIfDamaged(sqlite3_errcode(session.db))
+            return nil
+        }
         session.query = query
         return query
+    }
+
+    /// A file that is not a database any more is removed, so the next refresh downloads a fresh one. Other errors leave it alone.
+    private func discardIfDamaged(_ code: Int32) {
+        let primary = code & 0xFF
+        guard primary == SQLITE_CORRUPT || primary == SQLITE_NOTADB else { return }
+        session = nil
+        try? FileManager.default.removeItem(at: fileURL)
     }
 
     /// One indexed range query per season; all results are available without any network request.
@@ -62,12 +73,17 @@ public actor IMDbEpisodeIndex {
         guard season >= 0, let parent = Self.idNumber(seriesID), let query = statement() else { return [:] }
         sqlite3_bind_int64(query, 1, parent)
         sqlite3_bind_int64(query, 2, Int64(season))
-        defer { sqlite3_reset(query); sqlite3_clear_bindings(query) }
         var ids: [Int: String] = [:]
-        while sqlite3_step(query) == SQLITE_ROW {
+        var code = sqlite3_step(query)
+        while code == SQLITE_ROW {
             let number = Int(sqlite3_column_int64(query, 0))
             ids[number] = String(format: "tt%07lld", sqlite3_column_int64(query, 1))
+            code = sqlite3_step(query)
         }
+        // Reset before a damaged file is discarded: discarding closes the connection and finalizes this statement.
+        sqlite3_reset(query)
+        sqlite3_clear_bindings(query)
+        if code != SQLITE_DONE { discardIfDamaged(code) }
         return ids
     }
 

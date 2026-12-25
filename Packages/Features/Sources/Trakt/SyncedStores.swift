@@ -61,6 +61,13 @@ struct SyncedProgressStore: ProgressStore {
         // In ghost mode nothing watched is recorded: no position, no watched mark, so nothing joins Continue Watching.
         guard !records.isEmpty, !GhostMode.isOn else { return }
         let previous = await base.progress(for: records.map(\.id))
+        // A player that opened before sync brought a watched mark in still says unwatched. Only removing the record clears a mark.
+        let marked = Set(previous.filter(\.isWatched).map(\.id))
+        let records = records.map { record in
+            var kept = record
+            if marked.contains(record.id) { kept.isWatched = true }
+            return kept
+        }
         await base.save(records)
         await sync.progressSaved(records, previous: previous)
     }

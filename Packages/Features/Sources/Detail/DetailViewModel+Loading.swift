@@ -39,10 +39,14 @@ extension DetailViewModel {
         guard !Task.isCancelled else { return }
         let settings = await playbackSettings
         matchesEpisodeWidthToText = settings.matchesEpisodeWidthToText
-        detail = result.detail
+        // The page loads again each time it reappears. A load that reaches no addon then keeps the details already shown.
+        if !result.isFallback || !hasFullDetails {
+            detail = keepingFilledEpisodes(in: result.detail)
+            isFallback = result.isFallback
+            hasFullDetails = !result.isFallback
+        }
         episodeRequests.removeAll()
         loadRevision += 1
-        isFallback = result.isFallback
         if !result.isFallback { services.heroMeta.record(detail.preview, for: preview) }
         // What has been watched is read with the details, so Play and the episodes are right the moment they show: a tap on Play made
         // while the page loaded plays the episode it names.
@@ -83,6 +87,24 @@ extension DetailViewModel {
         await prices
     }
 
+    /// `loaded` with the synopses and scores TMDb gave the episodes on this page: their seasons are not asked for again.
+    private func keepingFilledEpisodes(in loaded: MetaDetail) -> MetaDetail {
+        let shown = Dictionary(detail.videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard !shown.isEmpty else { return loaded }
+        var kept = loaded
+        for index in kept.videos.indices {
+            guard let old = shown[kept.videos[index].id] else { continue }
+            if kept.videos[index].overview?.isEmpty != false { kept.videos[index].overview = old.overview }
+            if kept.videos[index].rating == nil, old.ratingSource == .tmdb {
+                kept.videos[index].rating = old.rating
+                kept.videos[index].ratingSource = .tmdb
+            }
+        }
+        return kept
+    }
+
+    // Each section below keeps what an earlier load showed when its request fails: the page loads again each time it reappears.
+
     private func loadArtwork() async {
         // An artwork handed over by Home, or a lookup that has answered, is never fetched again.
         guard tmdbArtwork == nil, isLoadingArtwork else { return }
@@ -98,27 +120,28 @@ extension DetailViewModel {
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { titleFacts = nil; return }
         let tmdb = TMDbRatings(client: services.client, readAccessToken: token)
-        let loaded = try? await tmdb.titleFacts(imdbID: preview.id, type: preview.type)
-        guard !Task.isCancelled else { return }
-        titleFacts = loaded ?? nil
-        await loadFranchise(facts: loaded ?? nil, tmdb: tmdb)
+        do {
+            let loaded = try await tmdb.titleFacts(imdbID: preview.id, type: preview.type)
+            guard !Task.isCancelled else { return }
+            titleFacts = loaded
+            await loadFranchise(facts: loaded, tmdb: tmdb)
+        } catch {}
     }
 
     /// The movie's franchise, from the collection its facts name. The movie itself is left out of the shelf.
     private func loadFranchise(facts: TMDbTitleFacts?, tmdb: TMDbRatings) async {
         guard !isSeries, let collectionID = facts?.collectionID else { franchise = nil; return }
-        let loaded = try? await tmdb.franchise(collectionID: collectionID)
-        guard !Task.isCancelled else { return }
-        let others = loaded?.excluding(tmdbID: facts?.tmdbID)
-        franchise = others?.parts.isEmpty == false ? others : nil
+        guard let loaded = try? await tmdb.franchise(collectionID: collectionID), !Task.isCancelled else { return }
+        let others = loaded.excluding(tmdbID: facts?.tmdbID)
+        franchise = others.parts.isEmpty ? nil : others
     }
 
     private func loadTitleCredits() async {
         defer { isLoadingCredits = false }
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { titleCredits = nil; return }
-        let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token).titleCredits(imdbID: preview.id, type: preview.type)
-        guard !Task.isCancelled else { return }
+        guard let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token)
+            .titleCredits(imdbID: preview.id, type: preview.type), !Task.isCancelled else { return }
         titleCredits = loaded
     }
 
@@ -136,9 +159,9 @@ extension DetailViewModel {
         defer { isLoadingRelated = false }
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { relatedTitles = []; return }
-        let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token).relatedTitles(imdbID: preview.id, type: preview.type)
-        guard !Task.isCancelled else { return }
-        relatedTitles = loaded ?? []
+        guard let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token)
+            .relatedTitles(imdbID: preview.id, type: preview.type), !Task.isCancelled else { return }
+        relatedTitles = loaded
     }
 
     /// Where the title can be watched in the viewer's region. The title page asks only while its Watch Anywhere section is on.
@@ -146,21 +169,22 @@ extension DetailViewModel {
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { titleWatch = nil; return }
         let region = Locale.current.region?.identifier ?? "US"
-        let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token)
-            .titleWatch(imdbID: preview.id, type: preview.type, region: region)
-        guard !Task.isCancelled else { return }
+        guard let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token)
+            .titleWatch(imdbID: preview.id, type: preview.type, region: region), !Task.isCancelled else { return }
         titleWatch = loaded
-        if let loaded { await services.posterRatings.rememberWatch(loaded, imdbID: preview.id, region: region) }
+        await services.posterRatings.rememberWatch(loaded, imdbID: preview.id, region: region)
     }
 
     /// The rent and buy prices in the viewer's region, from JustWatch. Needs no TMDb token.
     private func loadTitlePrices() async {
         let region = Locale.current.region?.identifier ?? "US"
-        let loaded = try? await JustWatchPrices(client: services.client)
-            .localPrices(id: preview.id, title: detail.preview.name, year: Self.releaseYear(detail.preview.releaseInfo), type: preview.type,
-                         country: region)
-        guard !Task.isCancelled else { return }
-        titlePrices = loaded ?? nil
+        do {
+            let loaded = try await JustWatchPrices(client: services.client)
+                .localPrices(id: preview.id, title: detail.preview.name, year: Self.releaseYear(detail.preview.releaseInfo), type: preview.type,
+                             country: region)
+            guard !Task.isCancelled else { return }
+            titlePrices = loaded
+        } catch {}
     }
 
     /// Sums up the TMDb reviews the page has, once per set of reviews. The page asks once its reviews are in.
@@ -169,6 +193,7 @@ extension DetailViewModel {
         reviewSummaryRequest = request
         let sourceReviews = reviews
         let key = ReviewConsensusReader.key(for: sourceReviews)
+        reviewsKey = key
         let summarizer = summarizer ?? ReviewConsensusReader.available()
         reviewConsensus = summarizer == nil ? nil : ReviewConsensusReader.cache[key]
         reviewSummaryError = nil
@@ -186,11 +211,12 @@ extension DetailViewModel {
         defer { isLoadingReviews = false }
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { reviews = []; return }
-        let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token).reviews(imdbID: preview.id, type: preview.type)
-        guard !Task.isCancelled else { return }
-        let newReviews = loaded ?? []
-        if ReviewConsensusReader.key(for: newReviews) != ReviewConsensusReader.key(for: reviews) {
-            // Invalidate a visible or in-flight summary if TMDb edits its review text.
+        guard let newReviews = try? await TMDbRatings(client: services.client, readAccessToken: token)
+            .reviews(imdbID: preview.id, type: preview.type), !Task.isCancelled else { return }
+        let newKey = ReviewConsensusReader.key(for: newReviews)
+        if newKey != reviewsKey {
+            // Invalidate a visible or in-flight summary if TMDb edits its review text, or Settings chose the other summary model.
+            reviewsKey = newKey
             reviewSummaryRequest = UUID()
             reviewConsensus = nil
             isSummarizingReviews = false
@@ -227,18 +253,20 @@ extension DetailViewModel {
     private func loadVideos() async {
         let settings = await services.settings.load()
         guard let token = settings.tmdbReadToken, !token.isEmpty else { tmdbVideos = []; return }
-        let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token).videos(imdbID: preview.id, type: preview.type)
-        guard !Task.isCancelled else { return }
-        tmdbVideos = loaded ?? []
+        guard let loaded = try? await TMDbRatings(client: services.client, readAccessToken: token)
+            .videos(imdbID: preview.id, type: preview.type), !Task.isCancelled else { return }
+        tmdbVideos = loaded
     }
 
     /// The iTunes preview for the title, looked up by its name and release year. Needs no TMDb token.
     private func loadPreview() async {
-        let loaded = try? await ITunesTrailers(client: services.client).preview(title: detail.preview.name,
-                                                                                year: Self.releaseYear(detail.preview.releaseInfo),
-                                                                                type: preview.type)
-        guard !Task.isCancelled else { return }
-        itunesTrailer = loaded
+        do {
+            let loaded = try await ITunesTrailers(client: services.client).preview(title: detail.preview.name,
+                                                                                   year: Self.releaseYear(detail.preview.releaseInfo),
+                                                                                   type: preview.type)
+            guard !Task.isCancelled else { return }
+            itunesTrailer = loaded
+        } catch {}
     }
 
     /// The first four-digit run in a release text such as "2010" or "2008-2013", as a year.

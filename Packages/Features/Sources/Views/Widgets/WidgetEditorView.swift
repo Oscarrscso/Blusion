@@ -18,6 +18,7 @@ struct WidgetEditorView: View {
     @State private var widget: HomeWidget
     /// False while the title follows the source's name (the field then shows it as a placeholder).
     @State private var titleIsCustom = true
+    @State private var isSaving = false
     @State private var showsTileSource = false
     @State private var editedTile: CollectionItem?
     @Environment(\.dismiss) private var dismiss
@@ -190,6 +191,9 @@ struct WidgetEditorView: View {
     // MARK: Saving
 
     private func commit() {
+        // A second tap while the first is saving would add the widget twice.
+        guard !isSaving else { return }
+        isSaving = true
         let saved = widget
         Task {
             if mode == .create { await model.add(saved) } else { await model.update(saved) }

@@ -522,6 +522,13 @@ struct ReviewWebView: UIViewRepresentable {
     /// The address last asked for, whether the rules are in place, and what to call when the page has loaded, so a re-render does not
     /// load the page again.
     @MainActor
+    /// True for a load that ended because the site, or the page's own script, moved on to another address. The page that replaces it is
+    /// still on its way.
+    static func isReplacedLoad(_ error: Error) -> Bool {
+        let error = error as NSError
+        return (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) || (error.domain == "WebKitErrorDomain" && error.code == 102)
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var requested: URL?
         var isReady = false
@@ -534,8 +541,13 @@ struct ReviewWebView: UIViewRepresentable {
 
         /// The load itself does not open the panel: the page has still to paint, and `painted` says so.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {}
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onLoaded() }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onLoaded() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+
+        private func failed(_ error: Error) {
+            if !ReviewWebView.isReplacedLoad(error) { onLoaded() }
+        }
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             painted(message.body, preloaded: false)
         }
@@ -603,8 +615,12 @@ final class ReviewPreloader {
             self.relay = relay
         }
 
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed = true }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed = true }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { noteFailure(error) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { noteFailure(error) }
+
+        private func noteFailure(_ error: Error) {
+            if !ReviewWebView.isReplacedLoad(error) { failed = true }
+        }
     }
 
     private var page: Page?

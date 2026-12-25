@@ -85,6 +85,9 @@ public actor OpenSubtitlesClient {
     /// Enough for a long search answer; a download link is far smaller.
     private static let limits = FetchLimits(maxBytes: 2 * 1024 * 1024)
 
+    /// OpenSubtitles files these languages under their regions only; the plain code finds nothing.
+    private static let regionalCodes = ["pt": ["pt-br", "pt-pt"], "zh": ["zh-cn", "zh-tw"]]
+
     private let client: AddonClient
     private let credentials: OpenSubtitlesCredentials
     private let baseURL: URL
@@ -121,7 +124,8 @@ public actor OpenSubtitlesClient {
             query.append(URLQueryItem(name: "imdb_id", value: id))
         }
         // The API wants the codes sorted, so the same request always reads the same.
-        let codes = Set(languages.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }).sorted()
+        let codes = Set(languages.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            .flatMap { Self.regionalCodes[$0] ?? [$0] }).sorted()
         if !codes.isEmpty { query.append(URLQueryItem(name: "languages", value: codes.joined(separator: ","))) }
         if let hash = movieHash?.trimmingCharacters(in: .whitespaces).lowercased(), !hash.isEmpty {
             query.append(URLQueryItem(name: "moviehash", value: hash))

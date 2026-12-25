@@ -109,9 +109,11 @@ extension SearchViewModel {
         !filter.genres.isEmpty || !requiredGenres.isEmpty || !excludedGenres.isEmpty
     }
 
-    /// Ordinary title searches still publish immediately. Genre searches publish checked batches as they finish.
-    func resolveGenreFilters() {
+    /// Ordinary title searches still publish immediately. Genre searches publish checked batches as they finish. `retrying` asks again for
+    /// the titles whose page could not be read (see `BrowseService.genres(for:)`), which a genre filter leaves out.
+    func resolveGenreFilters(retrying: Bool = false) {
         genreTask?.cancel()
+        if retrying, resolvedGenres.values.contains(where: \.isEmpty) { resolvedGenres = resolvedGenres.filter { !$0.value.isEmpty } }
         isResolvingGenres = false
         guard needsGenreMetadata else { return }
         let current = term

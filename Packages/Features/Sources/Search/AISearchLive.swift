@@ -22,14 +22,20 @@ struct TMDbSearch: Sendable {
 
     func hits(for text: String) async throws -> TMDbSearchHits? {
         guard let api = await api() else { return nil }
-        let key = SearchResults.normalised(text)
-        return try await AISearchInferenceCache.shared.hits(for: key) { try await api.searchMulti(text) }
+        return try await AISearchInferenceCache.shared.hits(for: Self.key(text)) { try await api.searchMulti(text) }
+    }
+
+    /// The words the answer is kept under. Signs alone ("$", "!!!") have no letters to compare, so they are kept as typed: they once
+    /// shared one answer.
+    static func key(_ text: String) -> String {
+        let words = SearchResults.normalised(text)
+        return words.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : words
     }
 
     /// The people of that name alone, with no title identities looked up.
     func people(named text: String) async -> [TMDbTitlePerson] {
         guard let api = await api() else { return [] }
-        let key = "people/" + SearchResults.normalised(text)
+        let key = "people/" + Self.key(text)
         return (try? await AISearchInferenceCache.shared.hits(for: key) { try await api.searchMulti(text, limit: 0) })?.people ?? []
     }
 }
@@ -59,7 +65,7 @@ extension DescribedSearchService {
             for person in people {
                 try Task.checkCancellation()
                 let matches = try await api.searchPeople(person.name)
-                guard let match = matches.first(where: { $0.name.caseInsensitiveCompare(person.name) == .orderedSame }) else { return [] }
+                guard let match = Self.person(named: person.name, in: matches) else { return [] }
                 let filmography = try await api.personCredits(id: match.id).filter { credit in
                     credit.roles.contains { role in
                         switch (person.role, role) {
@@ -145,6 +151,12 @@ extension DescribedSearchService {
         }, titleRating: { item, tmdbScore in
             await ratings.listRating(for: item, tmdbScore: tmdbScore, isAnime: false)
         })
+    }
+
+    /// TMDb's entry for a person: spelled as given, else the same name with accents and small slips aside ("Penelope Cruz", as the words
+    /// or the model spell Penélope Cruz).
+    static func person(named name: String, in matches: [TMDbDiscoverQuery.Named]) -> TMDbDiscoverQuery.Named? {
+        matches.first { $0.name.caseInsensitiveCompare(name) == .orderedSame } ?? matches.first { SearchResults.isSameName($0.name, name) }
     }
 
     /// Whether a credit's character is the part asked for ("Forrest Gump"), by TMDb's own cast list. Any part when none is asked for.

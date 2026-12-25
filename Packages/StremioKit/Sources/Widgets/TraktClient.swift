@@ -69,16 +69,28 @@ public struct TraktClient: Sendable {
     /// One page of a list. Movies map to type `movie`, shows to `series`; other entries, and entries without an IMDb id, are dropped.
     /// Without a sort the list keeps its own order. A private list is read with the user's sign-in.
     public func listItems(_ list: TraktListReference, clientID: String, page: Int = 1, limit: Int = 50) async throws -> [MetaPreview] {
+        try await listPage(list, clientID: clientID, page: page, limit: limit).items
+    }
+
+    /// `listItems`, with how many entries Trakt sent: a page can hold only entries that are dropped and still have more after it. `refresh`
+    /// asks Trakt again instead of using a browse response kept from a few minutes ago.
+    func listPage(_ list: TraktListReference, clientID: String, page: Int = 1, limit: Int = 50,
+                  refresh: Bool = false) async throws -> (items: [MetaPreview], entries: Int) {
         guard let user = Self.segment(list.username), let slug = Self.segment(list.listSlug) else { throw AddonError.invalidURL }
         var path = "users/\(user)/lists/\(slug)/items"
         if let sort = list.sort { path += "/movie,show/\(sort.apiValue.by)/\(sort.apiValue.how)" }
         let query = "page=\(max(page, 1))&limit=\(min(max(limit, 1), 100))&extended=full"
-        let result = try await send(path, query: query, clientID: clientID, authorised: list.needsAccount)
+        let result = try await send(path, query: query, clientID: clientID, authorised: list.needsAccount, refresh: refresh)
         return try Self.previews(from: result.data)
     }
 
     /// One page of a Trakt feed. Trending entries are wrapped with a watcher count; popular entries are the media themselves.
     public func feedItems(_ feed: TraktFeed, clientID: String, page: Int = 1, limit: Int = 50) async throws -> [MetaPreview] {
+        try await feedPage(feed, clientID: clientID, page: page, limit: limit).items
+    }
+
+    /// `feedItems`, with how many entries Trakt sent (see `listPage`).
+    func feedPage(_ feed: TraktFeed, clientID: String, page: Int = 1, limit: Int = 50) async throws -> (items: [MetaPreview], entries: Int) {
         guard let url = apiURL(feed.path, page: page, limit: limit) else { throw AddonError.invalidURL }
         let result = try await client.get(url, headers: TraktHeaders.common(clientID: clientID))
         return try Self.feedPreviews(from: result.data, feed: feed)
@@ -211,17 +223,19 @@ public struct TraktClient: Sendable {
     }
 
     /// The response must be an array; a bad element is dropped rather than failing the page.
-    private static func previews(from data: Data) throws -> [MetaPreview] {
+    private static func previews(from data: Data) throws -> (items: [MetaPreview], entries: Int) {
         do {
-            return try JSONDecoder().decode([LossyEntry].self, from: data).compactMap(\.preview)
+            let entries = try JSONDecoder().decode([LossyEntry].self, from: data)
+            return (entries.compactMap(\.preview), entries.count)
         } catch {
             throw AddonError.invalidJSON
         }
     }
 
-    private static func feedPreviews(from data: Data, feed: TraktFeed) throws -> [MetaPreview] {
+    private static func feedPreviews(from data: Data, feed: TraktFeed) throws -> (items: [MetaPreview], entries: Int) {
         do {
-            return try JSONDecoder().decode([LossyFeedEntry].self, from: data).compactMap { $0.preview(for: feed) }
+            let entries = try JSONDecoder().decode([LossyFeedEntry].self, from: data)
+            return (entries.compactMap { $0.preview(for: feed) }, entries.count)
         } catch {
             throw AddonError.invalidJSON
         }

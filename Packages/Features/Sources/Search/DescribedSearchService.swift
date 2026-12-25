@@ -16,10 +16,17 @@ extension DescriptionInterpreting {
 struct KeywordDescriptionInterpreter: DescriptionInterpreting {
     func interpret(_ text: String) async -> DescribedSearch { .reading(text) }
 
+    /// What the words alone say, as they ground the model's reading: their language, era, reference title and themes count here too
+    /// ("korean thrillers" was searched as a title). Words that do not read as a description stand for a title of that name as well, and
+    /// for that alone when a genre is all they ask for among words of their own ("War of the Worlds").
     func plan(_ text: String) async -> AISearchPlan {
-        let description = DescribedSearch.readsLikeDescription(text)
-        return AISearchPlan(filters: description ? .reading(text) : DescribedSearch(),
-                            titleQueries: description ? [] : [text], requiresSemanticRanking: description)
+        let reads = DescribedSearch.readsLikeDescription(text)
+        let words = AISearchGrounding.words(text)
+        guard reads || !words.isDisjoint(with: AISearchGrounding.kindWords) || AISearchGrounding.language(in: words) != nil
+                || !AISearchGrounding.referenceTitles([], in: text).isEmpty || AISearchGrounding.judgement(in: text).isEmpty else {
+            return AISearchPlan(filters: DescribedSearch(), titleQueries: [text], requiresSemanticRanking: false)
+        }
+        return AISearchGrounding.plan(ModelReading(titleQueries: reads ? [] : [text]), for: text)
     }
 }
 
@@ -90,7 +97,7 @@ struct DescribedSearchService: Sendable {
     }
 
     private static func bareName(_ name: String) -> String {
-        let words = AISearchGrounding.normalized(name).split(separator: " ")
+        let words = AISearchGrounding.normalized(name.replacingOccurrences(of: "&", with: " and ")).split(separator: " ")
         let kept = words.count > 1 && ["the", "a", "an"].contains(words[0]) ? words.dropFirst() : words[...]
         return kept.joined(separator: " ")
     }
@@ -251,7 +258,7 @@ struct DescribedSearchService: Sendable {
                 filters.kind = nil
             }
             factFilters = filters
-            let queries = AISearchPlan(filters: filters).queries(keywords: [])
+            let queries = AISearchPlan(filters: filters).queries(keywords: await genreKeywords(for: filters))
             var exhausted = Set<TMDbDiscoverQuery>()
             for page in 0..<(pageTitles == nil ? 1 : 3) {
                 // Movie and series requests are independent; a slow one must not hide the other.
@@ -429,7 +436,9 @@ struct DescribedSearchService: Sendable {
             guard !finished() else { break }
             do {
                 let matches = try await titleMatches(name)
-                guard let seed = matches.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
+                // Accents and punctuation aside: "like amelie" is Amélie, "like oceans eleven" Ocean's Eleven.
+                guard let seed = matches.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+                    ?? matches.first(where: { Self.isNamed($0, name) }) else { continue }
                 references.append(seed)
                 excluded.insert(seed.identity)
                 let found = try await related(seed)
@@ -476,10 +485,11 @@ struct DescribedSearchService: Sendable {
                 }
                 let pools = implied.isEmpty ? [plan.filters.genres]
                     : [implied] + (references.isEmpty && implied.count > 1 ? [[implied[0]]] : [])
+                let standIns = await genreKeywords(for: plan.filters)
                 let poolQueries = pools.map { genres in
                     var pool = plan
                     pool.filters.genres = genres
-                    return pool.queries(keywords: [], excluded: omitted, companies: studios)
+                    return pool.queries(keywords: standIns, excluded: omitted, companies: studios)
                 }
                 // Asked one after another, films before series when the words name no kind: TV's genres are wider ("Sci-Fi &
                 // Fantasy" put Supernatural and Pokémon first for "dark atmospheric sci-fi"), and series still follow.
@@ -579,6 +589,17 @@ struct DescribedSearchService: Sendable {
             plan.people[index].character = entry.phrase.character
         }
         return plan.people.isEmpty ? nil : plan
+    }
+
+    /// TMDb's keywords for the genres it has for films alone, when series are asked for by name: "horror series" dropped the genre and
+    /// read popular series, of which hardly any are horror.
+    private func genreKeywords(for filters: DescribedSearch) async -> [TMDbDiscoverQuery.Named] {
+        guard filters.kind == .series else { return [] }
+        var found: [TMDbDiscoverQuery.Named] = []
+        for genre in filters.genres where TMDbDiscoverQuery.genre(named: genre, kind: .series) == nil {
+            found += Self.sameTopic(await keywords(genre.lowercased()), genre)
+        }
+        return found
     }
 
     private func fetch(_ query: TMDbDiscoverQuery, page: Int) async throws -> [MetaPreview] {

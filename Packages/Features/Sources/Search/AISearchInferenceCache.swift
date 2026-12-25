@@ -25,7 +25,8 @@ actor AISearchInferenceCache {
     private var lookups: [String: Task<TMDbSearchHits, any Error>] = [:]
 
     /// TMDb's titles and people for a name, asked once however many parts of a search want them: the results row, the suggestions
-    /// and the described search share one request, and a repeat within the lifetime asks nothing. A failure is not kept.
+    /// and the described search share one request, and a repeat within the lifetime asks nothing. A failure is not kept, nor an answer
+    /// with titles missing because of one.
     func hits(for key: String, at date: Date = Date(),
               fetch: @escaping @Sendable () async throws -> TMDbSearchHits) async throws -> TMDbSearchHits {
         if let entry = hits[key], date.timeIntervalSince(entry.date) < lifetime { return entry.value }
@@ -34,6 +35,7 @@ actor AISearchInferenceCache {
         lookups[key] = task
         defer { lookups[key] = nil }
         let found = try await task.value
+        guard !found.isPartial else { return found }
         hits[key] = Entry(value: found, date: date)
         if hits.count > limit, let oldest = hits.min(by: { $0.value.date < $1.value.date })?.key { hits[oldest] = nil }
         return found

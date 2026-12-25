@@ -22,15 +22,16 @@ public final class StreamService: Sendable {
     }
 
     /// Addons that will be asked, in the user's order, and the stream of their answers as each arrives. A lookup started by `prefetch` for
-    /// this title is used when it is still live; otherwise the addons are asked now.
+    /// this title is used when it is still live and asked the addons there are now; otherwise the addons are asked now.
     public func fetch(_ request: StreamRequest) async -> (asked: [AddonSummary], responses: AsyncStream<AddonResponse<[AddonStream]>>) {
-        if let cached = await prefetches.claim(key: Self.prefetchKey(request)) { return cached }
+        let addons = await registry.addons(for: .stream, type: request.type, id: request.id).map(\.summary)
+        if let cached = await prefetches.claim(key: Self.prefetchKey(request)), cached.asked == addons { return cached }
         return await fetchFresh(request)
     }
 
-    /// Expired credentials must come from a new addon response, never a previously prefetched listing.
+    /// Expired credentials must come from a new addon response, never a previously prefetched listing or one the URL cache kept.
     public func fetchUncached(_ request: StreamRequest) async -> (asked: [AddonSummary], responses: AsyncStream<AddonResponse<[AddonStream]>>) {
-        await fetchFresh(request)
+        await fetchFresh(request, reload: true)
     }
 
     /// Starts the addons' stream lookup for a title now, so the picker finds it loaded. One lookup per title while it lives. Never sniffs, never plays.
@@ -52,7 +53,8 @@ public final class StreamService: Sendable {
 
     private static func prefetchKey(_ request: StreamRequest) -> String { "\(request.type)/\(request.id)" }
 
-    private func fetchFresh(_ request: StreamRequest) async -> (asked: [AddonSummary], responses: AsyncStream<AddonResponse<[AddonStream]>>) {
+    private func fetchFresh(_ request: StreamRequest,
+                            reload: Bool = false) async -> (asked: [AddonSummary], responses: AsyncStream<AddonResponse<[AddonStream]>>) {
         let addons = await registry.addons(for: .stream, type: request.type, id: request.id)
         let client = self.client
         let timings = self.timings
@@ -64,7 +66,7 @@ public final class StreamService: Sendable {
             let clock = ContinuousClock()
             let started = clock.now
             do {
-                let streams = try await client.streams(base: addon.baseURL, type: request.type, id: request.id)
+                let streams = try await client.streams(base: addon.baseURL, type: request.type, id: request.id, reload: reload)
                 if let timings, !streams.isEmpty {
                     let elapsed = started.duration(to: clock.now)
                     let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18

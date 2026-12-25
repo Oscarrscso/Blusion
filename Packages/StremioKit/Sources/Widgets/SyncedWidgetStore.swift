@@ -17,6 +17,9 @@ public final class SyncedWidgetStore: WidgetStore, @unchecked Sendable {
     /// The key, in this device's defaults, of the stamp of the shared layout this device last wrote or took in.
     public static let stampKey = "home.widgets.sharedStamp"
 
+    /// Set, in this device's defaults, while the last layout saved here has not reached the shared copy.
+    private static let unsentKey = "home.widgets.sharedUnsent"
+
     private struct Shared: Codable {
         var stamp: String
         /// The layout as `DefaultsWidgetStore` stores it, as JSON text; nil is the automatic layout.
@@ -30,6 +33,9 @@ public final class SyncedWidgetStore: WidgetStore, @unchecked Sendable {
     private let shared: any SharedLayoutCopy
     /// Reads and writes of the shared copy, one at a time and in order.
     private let queue = DispatchQueue(label: "app.blusion.sharedHomeLayout", qos: .utility)
+    private let lock = NSLock()
+    /// How many times a layout was saved here, so a slow look at the shared copy can tell that a later one was.
+    private var saves = 0
 
     public init(defaults: UserDefaults = .standard, shared: any SharedLayoutCopy) {
         local = DefaultsWidgetStore(defaults: defaults)
@@ -42,11 +48,13 @@ public final class SyncedWidgetStore: WidgetStore, @unchecked Sendable {
     }
 
     public func save(_ widgets: [HomeWidget]?) async {
+        noteSave()
         await local.save(widgets)
         queue.async { try? self.share() }
     }
 
     public func resetLayout() async throws {
+        noteSave()
         await local.save(nil)
         // With no chosen folder the layout is device-local.
         if let folder = shared as? SharedFolder, !folder.isConfigured { return }
@@ -66,28 +74,55 @@ public final class SyncedWidgetStore: WidgetStore, @unchecked Sendable {
         }
     }
 
+    /// Counts a save, before the layout is stored, and marks it as not shared yet.
+    private func noteSave() {
+        lock.withLock {
+            saves += 1
+            defaults.set(true, forKey: Self.unsentKey)
+        }
+    }
+
+    /// Remembers the stamp this device's layout is shared under. A layout saved here since `count` saves is still to be shared.
+    private func settle(stamp: String, saves count: Int) {
+        lock.withLock {
+            defaults.set(stamp, forKey: Self.stampKey)
+            if saves == count { defaults.removeObject(forKey: Self.unsentKey) }
+        }
+    }
+
     private func takeIn() -> Bool {
+        let before = lock.withLock { saves }
         let copy: Shared?
         do { copy = try readShared() } catch { return false }
         guard let copy else {
             if local.storedData != nil { try? share() }
             return false
         }
-        guard copy.stamp != defaults.string(forKey: Self.stampKey) else { return false }
-        defaults.set(copy.stamp, forKey: Self.stampKey)
+        guard copy.stamp != defaults.string(forKey: Self.stampKey) else {
+            // Nobody has saved since: a layout saved here while the shared copy was out of reach goes out now.
+            if defaults.bool(forKey: Self.unsentKey) { try? share() }
+            return false
+        }
         let theirs = copy.layoutData
-        guard theirs != local.storedData else { return false }
-        local.replaceStoredData(theirs)
-        return true
+        return lock.withLock {
+            // A layout saved here while the copy was being read is the later one, and its own share follows this look.
+            guard saves == before else { return false }
+            defaults.set(copy.stamp, forKey: Self.stampKey)
+            defaults.removeObject(forKey: Self.unsentKey)
+            guard theirs != local.storedData else { return false }
+            local.replaceStoredData(theirs)
+            return true
+        }
     }
 
     /// Writes this device's layout to the shared copy with a new stamp, unless the shared copy holds it already.
     private func share() throws {
+        let count = lock.withLock { saves }
         let mine = local.storedData
         let current: Shared?
         current = try readShared()
         if let current, current.layoutData == mine {
-            defaults.set(current.stamp, forKey: Self.stampKey)
+            settle(stamp: current.stamp, saves: count)
             return
         }
         var layout: String?
@@ -98,7 +133,7 @@ public final class SyncedWidgetStore: WidgetStore, @unchecked Sendable {
         let next = Shared(stamp: UUID().uuidString, layout: layout)
         let data = try JSONEncoder().encode(next)
         try shared.write(data)
-        defaults.set(next.stamp, forKey: Self.stampKey)
+        settle(stamp: next.stamp, saves: count)
     }
 
     /// The shared copy, or nil when there is none. One this build cannot read counts as none, so the next save replaces it.

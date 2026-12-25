@@ -108,6 +108,8 @@ final class PersonViewModel {
     private(set) var isLoading = true
     /// Set when the page cannot show anything: no TMDb token, or TMDb refused both requests.
     private(set) var unavailableReason: String?
+    /// Set when TMDb gave the person but not their filmography, so the page does not claim there are no credits.
+    private(set) var creditsFailed = false
     private(set) var visibleCount = PersonViewModel.pageSize
 
     var mediaFilter: PersonMediaFilter = .all {
@@ -152,6 +154,9 @@ final class PersonViewModel {
         let loaded = await filmography
         if let loaded { credits = loaded }
         if let loadedPhotos = await profilePhotos { photos = loadedPhotos }
+        // Leaving the page calls the requests off, which says nothing about the person: the next load finishes the page.
+        guard !Task.isCancelled else { return }
+        creditsFailed = loaded == nil && credits.isEmpty
         unavailableReason = person == nil && loaded == nil && credits.isEmpty ? "TMDb could not load this person." : nil
         isLoading = false
         // The page is up; the Known For cards take their artwork as it arrives. The view's task cancels this when the view goes away.

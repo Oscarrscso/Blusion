@@ -345,7 +345,7 @@ struct ReviewSummaryPipeline: ReviewSummarizing {
     private func read(_ sources: [Source], merging: Bool) async throws -> [Theme] {
         try Task.checkCancellation()
         do {
-            let key = ReviewEvidenceCache.Key(merging: merging, sources: sources.map(\.text))
+            let key = ReviewEvidenceCache.Key(model: String(describing: type(of: generator)), merging: merging, sources: sources.map(\.text))
             let answer: ReviewThemeGroups
             if generator.cachesEvidence, let cached = await Self.evidenceCache.value(for: key) {
                 answer = cached
@@ -534,6 +534,8 @@ struct ReviewSummaryPipeline: ReviewSummarizing {
 /// a finished overall summary, but successful batches can be reused after a retry.
 private actor ReviewEvidenceCache {
     struct Key: Hashable {
+        /// The generator that read the sources: another model's reading is its own.
+        let model: String
         let merging: Bool
         let sources: [String]
     }

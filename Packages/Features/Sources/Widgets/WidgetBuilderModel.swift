@@ -155,6 +155,9 @@ final class WidgetBuilderModel {
         widget.hideTitle = hidden
     }
 
+    /// True from the first tap on Add or Save (see `commit`).
+    var hasCommitted = false
+
     /// False only while the source is unsupported, so there is no source to save.
     var canCommit: Bool {
         if case .unsupported = row.source { return false }

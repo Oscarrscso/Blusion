@@ -134,7 +134,7 @@ struct WidgetBuilderView: View {
     /// Adds the widget or saves the changes, then leaves the screen.
     private func save() {
         Task {
-            await model.commit()
+            guard await model.commit() else { return }
             // Add can be pressed on the Trakt browser, which sits over this screen. That page goes first: asked to leave from under
             // it, this screen stayed, and the only sign of the widget being added was the haptic. Then this screen leaves too, back
             // to the Widgets list, which shows the new row and its Saved mark, as after a widget made here.

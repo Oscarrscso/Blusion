@@ -265,12 +265,16 @@ extension TMDbRatings {
         let offset = max(skip, 0)
         let needed = offset + limit
         let discoverPages = (needed + 19) / 20
-        let pageBudget = query.isTrending || checks ? discoverPages + 5 : discoverPages
+        // One page beyond the count: TMDb repeats a title across pages as its order shifts, and a window left one short would drop the
+        // title the next window then skips.
+        let pageBudget = query.isTrending || checks ? discoverPages + 5 : discoverPages + 1
         let mediaType = query.kind == .movie ? "movie" : "tv"
         var entries: [TMDbDiscoverEntry] = []
         // With scores checked title by title: the titles that met them, with their IMDb ids.
         var rated: [(entry: TMDbDiscoverEntry, imdbID: String?)] = []
         var seen: Set<Int> = []
+        // What stopped an IMDb id from being looked up, when one was.
+        var lookupError: (any Error)?
         var page = 1
         while (checks ? rated.count : entries.count) < needed, page <= pageBudget {
             try Task.checkCancellation()
@@ -288,8 +292,10 @@ extension TMDbRatings {
                 fresh.append(entry)
             }
             if checks {
-                rated += try await checkedEntries(fresh, mediaType: mediaType, query: query, scores: scores, judge: scoreJudge,
-                                                  wanted: needed - rated.count)
+                let checked = try await checkedEntries(fresh, mediaType: mediaType, query: query, scores: scores, judge: scoreJudge,
+                                                       wanted: needed - rated.count)
+                rated += checked.rated
+                lookupError = lookupError ?? checked.lookupError
             } else {
                 entries += fresh
             }
@@ -301,11 +307,16 @@ extension TMDbRatings {
             window = Array(rated.dropFirst(offset).prefix(limit))
         } else {
             let plain = Array(entries.dropFirst(offset).prefix(limit))
-            window = Array(zip(plain, try await resolveIMDbIDs(for: plain, mediaType: mediaType)))
+            let resolved = try await resolveIMDbIDs(for: plain, mediaType: mediaType)
+            window = Array(zip(plain, resolved.ids))
+            lookupError = resolved.error
         }
-        return window.compactMap { entry, imdbID in
+        let found = window.compactMap { entry, imdbID in
             imdbID.map { Self.preview(entry, imdbID: $0, kind: query.kind, mediaType: mediaType) }
         }
+        // Titles were listed and none could be looked up: that is the failure, not an empty list.
+        if found.isEmpty, let lookupError { throw lookupError }
+        return found
     }
 
     /// A discover entry as the card a row shows.
@@ -332,9 +343,10 @@ extension TMDbRatings {
         let media = Array(found.media.prefix(max(limit, 0)))
         let movieIDs = try await resolveIMDbIDs(for: media.filter { $0.mediaType == "movie" }.map { $0.entry }, mediaType: "movie")
         let showIDs = try await resolveIMDbIDs(for: media.filter { $0.mediaType == "tv" }.map { $0.entry }, mediaType: "tv")
-        var movies = movieIDs.makeIterator()
-        var shows = showIDs.makeIterator()
+        var movies = movieIDs.ids.makeIterator()
+        var shows = showIDs.ids.makeIterator()
         var hits = TMDbSearchHits(people: Array(found.people.prefix(max(peopleLimit, 0))))
+        hits.isPartial = movieIDs.error != nil || showIDs.error != nil
         for item in media {
             let isMovie = item.mediaType == "movie"
             guard let imdb = (isMovie ? movies.next() : shows.next()) ?? nil else { continue }
@@ -355,14 +367,19 @@ extension TMDbRatings {
 
     /// The entries that meet the query's score and vote bounds, in order, with their IMDb ids, at most `wanted`. Votes are IMDb's from
     /// `scores` when given; the score is `judge`'s when given, asked for six titles at once, else IMDb's. Ids are asked for six at a time,
-    /// and only until enough titles are found. A title without an IMDb id or a score is left out.
+    /// and only until enough titles are found. A title without an IMDb id or a score is left out; `lookupError` is what stopped an id
+    /// from being looked up, when one was.
     private func checkedEntries(_ entries: [TMDbDiscoverEntry], mediaType: String, query: TMDbDiscoverQuery, scores: (any IMDbDataset)?,
-                                judge: TitleRatingJudge?, wanted: Int) async throws -> [(entry: TMDbDiscoverEntry, imdbID: String?)] {
+                                judge: TitleRatingJudge?, wanted: Int) async throws
+        -> (rated: [(entry: TMDbDiscoverEntry, imdbID: String?)], lookupError: (any Error)?) {
         var rated: [(entry: TMDbDiscoverEntry, imdbID: String?)] = []
+        var lookupError: (any Error)?
         var start = 0
         while start < entries.count, rated.count < wanted {
             let batch = Array(entries[start..<min(start + 6, entries.count)])
-            let ids = try await resolveIMDbIDs(for: batch, mediaType: mediaType)
+            let resolved = try await resolveIMDbIDs(for: batch, mediaType: mediaType)
+            let ids = resolved.ids
+            lookupError = lookupError ?? resolved.error
             var judged = [Double?](repeating: nil, count: batch.count)
             if let judge {
                 judged = await withTaskGroup(of: (Int, Double?).self, returning: [Double?].self) { group in
@@ -392,27 +409,39 @@ extension TMDbRatings {
             }
             start += 6
         }
-        return Array(rated.prefix(max(wanted, 0)))
+        return (Array(rated.prefix(max(wanted, 0))), lookupError)
     }
 
     /// The IMDb id of each entry, in order, asked for at most six at a time. Nil for an entry TMDb has no IMDb id for, or whose lookup
-    /// failed. Throws `CancellationError` when the caller is cancelled.
-    private func resolveIMDbIDs(for entries: [TMDbDiscoverEntry], mediaType: String) async throws -> [String?] {
+    /// failed; `error` is one such failure. Throws `CancellationError` when the caller is cancelled.
+    private func resolveIMDbIDs(for entries: [TMDbDiscoverEntry], mediaType: String) async throws -> (ids: [String?], error: (any Error)?) {
         var resolved: [String?] = []
+        var failure: (any Error)?
         for start in stride(from: 0, to: entries.count, by: 6) {
             let batch = Array(entries[start..<min(start + 6, entries.count)])
-            let found: [String?] = await withTaskGroup(of: (Int, String?).self, returning: [String?].self) { group in
+            let found = await withTaskGroup(of: (Int, Result<String?, any Error>).self, returning: [Result<String?, any Error>].self) { group in
                 for (offset, entry) in batch.enumerated() {
-                    group.addTask { (offset, try? await self.cachedIMDbID(tmdbID: entry.tmdbID, mediaType: mediaType)) }
+                    group.addTask {
+                        do { return (offset, .success(try await self.cachedIMDbID(tmdbID: entry.tmdbID, mediaType: mediaType))) } catch {
+                            return (offset, .failure(error))
+                        }
+                    }
                 }
-                var answers = [String?](repeating: nil, count: batch.count)
-                for await (offset, imdbID) in group { answers[offset] = imdbID }
+                var answers = [Result<String?, any Error>](repeating: .success(nil), count: batch.count)
+                for await (offset, answer) in group { answers[offset] = answer }
                 return answers
             }
             try Task.checkCancellation()
-            resolved += found
+            for answer in found {
+                switch answer {
+                case .success(let id): resolved.append(id)
+                case .failure(let error):
+                    resolved.append(nil)
+                    failure = failure ?? error
+                }
+            }
         }
-        return resolved
+        return (resolved, failure)
     }
 
     /// The IMDb id of a TMDb title, kept by `imdbIDs` for the session.

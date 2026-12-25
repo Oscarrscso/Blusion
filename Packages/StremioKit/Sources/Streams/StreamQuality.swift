@@ -175,7 +175,8 @@ public struct StreamQuality: Sendable, Equatable {
     }
 
     public static func parse(from texts: [String?]) -> StreamQuality {
-        let text = texts.compactMap { $0 }.joined(separator: " \n ").lowercased()
+        // An underscore joins words in file names ("Movie_1080p_WEB-DL") but counts as a letter to the patterns' word boundaries.
+        let text = texts.compactMap { $0 }.joined(separator: " \n ").lowercased().replacingOccurrences(of: "_", with: " ")
         var quality = StreamQuality()
         guard !text.isEmpty else { return quality }
 
@@ -232,7 +233,7 @@ public struct StreamQuality: Sendable, Equatable {
 
     /// Resolution words, most specific first. Each names the height it stands for.
     private static let resolutionRules: [(pattern: String, value: Int)] = [
-        (#"\b(2160p|4k|uhd)\b"#, 2160),
+        (#"\b(2160p|4k(?![ .\-]?(?:remaster|restor|scan)))\b"#, 2160),
         (#"\b1440p\b"#, 1440),
         (#"\b(1080[pi]|fhd|full[ .\-]?hd)\b"#, 1080),
         (#"\b(720p|hd720)\b"#, 720),
@@ -240,6 +241,10 @@ public struct StreamQuality: Sendable, Equatable {
         (#"\b480p\b"#, 480),
         (#"\b360p\b"#, 360),
     ]
+
+    /// Words that also describe the disc or master a smaller encode was made from ("1080p UHD BluRay", "4K Remastered 1080p"), so they set
+    /// the resolution only when nothing else does.
+    private static let sourceMaster4KPattern = #"\b(uhd|4k)\b"#
 
     /// "SD" as a word. Too common in release text to contradict a resolution, so it sets one only when nothing else does.
     private static let bareSDPattern = #"\bsd\b"#
@@ -261,6 +266,7 @@ public struct StreamQuality: Sendable, Equatable {
         if let rule = resolutionRules.first(where: { matches($0.pattern, in: text) }) { return rule.value }
         // Explicit pixel dimensions win over the bare SD word, and so does a standard height beside a codec word.
         if let height = dimensionHeight(in: text) ?? codecAdjacentHeight(in: text) { return height }
+        if matches(sourceMaster4KPattern, in: text) { return 2160 }
         return matches(bareSDPattern, in: text) ? 480 : nil
     }
 
@@ -270,13 +276,15 @@ public struct StreamQuality: Sendable, Equatable {
         return Int(match[1].isEmpty ? match[2] : match[1])
     }
 
-    /// The height in a WIDTHxHEIGHT pair such as 1920x1080. Codec words come out first, so "1080 x264" is not a 1080 by 264 size.
+    /// The height in a WIDTHxHEIGHT pair such as 1920x1080. A widescreen film is cropped, so its width says which release it is: 1920x800 is
+    /// 1080p and 3840x1600 is 4K. Codec words come out first, so "1080 x264" is not a 1080 by 264 size.
     private static func dimensionHeight(in text: String) -> Int? {
         let unpaired = expressions[codecWordPattern]?
             .stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ") ?? text
-        guard let match = firstMatch(dimensionPattern, in: unpaired), match.count == 3, let height = Int(match[2]),
+        guard let match = firstMatch(dimensionPattern, in: unpaired), match.count == 3, let width = Int(match[1]), let height = Int(match[2]),
               (240...4320).contains(height) else { return nil }
-        return height
+        let uncropped = width >= 3600 ? 2160 : width >= 2500 ? 1440 : width >= 1800 ? 1080 : width >= 1200 ? 720 : 0
+        return max(height, uncropped)
     }
 
     /// The heights the text names, for the contradiction check. A bare "sd" is left out, as it is for the resolution.
@@ -347,13 +355,13 @@ public struct StreamQuality: Sendable, Equatable {
             }
         }
         take(.dtsHD, #"\b(dts[ .\-]?hd([ .\-]?ma)?|dts[ .:\-]?x)\b"#)
-        take(.dts, #"\bdts\b"#)
-        take(.trueHD, #"\btrue[ .\-]?hd\b"#)
+        take(.dts, #"\bdts(\d\.\d)?\b"#)
+        take(.trueHD, #"\btrue[ .\-]?hd(\d\.\d)?\b"#)
         take(.eac3, #"\b(e[ .\-]?ac[ .\-]?3|ddp(\d\.\d)?|dd\+(\d\.\d)?)(?=\W|$)"#)
         take(.ac3, #"\b(ac[ .\-]?3|dd[ .]?5[ .]1|dd[ .]?2[ .]0|dolby[ .\-]?digital)\b"#)
         take(.aac, #"\baac(\d\.\d)?\b"#)
-        take(.flac, #"\bflac\b"#)
-        take(.opus, #"\bopus\b"#)
+        take(.flac, #"\bflac(\d\.\d)?\b"#)
+        take(.opus, #"\bopus(\d\.\d)?\b"#)
         take(.mp3, #"\bmp3\b"#)
         return found
     }
@@ -383,14 +391,19 @@ public struct StreamQuality: Sendable, Equatable {
     }
 
     private static func size(in text: String) -> Int64? {
-        guard let match = firstMatch(#"(\d+(?:[.,]\d+)?)\s?(gb|gib|mb|mib)\b"#, in: text), match.count == 3,
+        guard let match = firstMatch(sizePattern, in: text), match.count == 3,
               let value = Double(match[1].replacingOccurrences(of: ",", with: ".")) else { return nil }
         // "GB"/"MB" are decimal, as the size is shown (ByteCountFormatter's file style), so "82.8 GB" reads back as 82.8 GB.
         // Only "GiB"/"MiB" are binary.
         let isBinary = match[2].hasSuffix("ib")
         let multiplier: Double = match[2].hasPrefix("g") ? (isBinary ? 1_073_741_824 : 1_000_000_000) : (isBinary ? 1_048_576 : 1_000_000)
-        return Int64(value * multiplier)
+        // "0 MB" says nothing, and a run of digits in a hash can be past what a byte count holds.
+        let bytes = value * multiplier
+        return bytes >= 1 && bytes < 1e15 ? Int64(bytes) : nil
     }
+
+    /// A size such as "12.5 GB". "25 Mb/s" is a rate.
+    private static let sizePattern = #"(\d+(?:[.,]\d+)?)\s?(gb|gib|mb|mib)\b(?!\s?/\s?s)"#
 
     private static let dtsxPattern = #"\bdts[ .:\-]?(?:x|hd[ .\-]?ma[ .:\-]?x)\b"#
     private static let audioBitratePattern = #"([0-9]+(?:\.[0-9]+)?)\s*(?:kbps|kb/s|kbit/s)\b"#
@@ -424,16 +437,17 @@ public struct StreamQuality: Sendable, Equatable {
             StreamQuality.codecWordPattern,
             StreamQuality.codecAdjacentHeightPattern,
             StreamQuality.bareSDPattern,
+            StreamQuality.sourceMaster4KPattern,
             #"\b(dts[ .\-]?hd([ .\-]?ma)?|dts[ .:\-]?x)\b"#,
-            #"\bdts\b"#,
-            #"\btrue[ .\-]?hd\b"#,
+            #"\bdts(\d\.\d)?\b"#,
+            #"\btrue[ .\-]?hd(\d\.\d)?\b"#,
             #"\b(e[ .\-]?ac[ .\-]?3|ddp(\d\.\d)?|dd\+(\d\.\d)?)(?=\W|$)"#,
             #"\b(ac[ .\-]?3|dd[ .]?5[ .]1|dd[ .]?2[ .]0|dolby[ .\-]?digital)\b"#,
             #"\baac(\d\.\d)?\b"#,
-            #"\bflac\b"#,
-            #"\bopus\b"#,
+            #"\bflac(\d\.\d)?\b"#,
+            #"\bopus(\d\.\d)?\b"#,
             #"\bmp3\b"#,
-            #"(\d+(?:[.,]\d+)?)\s?(gb|gib|mb|mib)\b"#,
+            StreamQuality.sizePattern,
             StreamQuality.seedersPattern,
             StreamQuality.seedersLabelledPattern,
             StreamQuality.seedersCountedPattern,

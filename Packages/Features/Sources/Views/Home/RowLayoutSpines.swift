@@ -18,7 +18,8 @@ struct SpinesLayout: View {
     static func spineWidth(_ metrics: LayoutMetrics) -> CGFloat { max(36, (metrics.posterWidth * 0.32).rounded()) }
 
     var body: some View {
-        let open = openID ?? items.first?.identity
+        // A reload can take the open title out of the row: the first is open again.
+        let open = items.contains { $0.identity == openID } ? openID : items.first?.identity
         let coverWidth = Self.coverWidth(metrics)
         let spineWidth = Self.spineWidth(metrics)
         let height = Self.height(metrics)

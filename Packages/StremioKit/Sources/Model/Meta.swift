@@ -133,7 +133,9 @@ public struct Video: Sendable, Equatable, Hashable, Codable, Identifiable {
     private static func parseAirDate(_ released: String?) -> Date? {
         guard let released, !released.isEmpty else { return nil }
         let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        return (try? fractional.parse(released)) ?? (try? Date.ISO8601FormatStyle().parse(released))
+        if let date = (try? fractional.parse(released)) ?? (try? Date.ISO8601FormatStyle().parse(released)) { return date }
+        // A time without a zone, or a date alone ("2027-01-20"), is read as UTC. Unread, a future episode would count as aired.
+        return (try? Date.ISO8601FormatStyle().parse(released + "Z")) ?? (try? Date.ISO8601FormatStyle().year().month().day().parse(released))
     }
 
     /// False only for an episode with a known air date after `now`. An episode with no date counts as aired, so a show whose addon

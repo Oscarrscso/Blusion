@@ -13,10 +13,10 @@ public struct TMDbSearchMetadata: Sendable {
         guard let imdb = raw.imdb_id ?? raw.external_ids?.imdb_id, LetterboxdRatings.isIMDbID(imdb),
               let name = raw.title ?? raw.name else { return nil }
         let runtime = raw.runtime ?? raw.episode_run_time?.first
-        let year = (raw.release_date ?? raw.first_air_date).map { String($0.prefix(4)) }
+        let year = (raw.release_date?.nonBlank ?? raw.first_air_date?.nonBlank).map { String($0.prefix(4)) }
         let item = MetaPreview(id: imdb, type: mediaType == "tv" ? "series" : "movie", name: name,
                                poster: TMDbImage.url(raw.poster_path, size: "w500"),
-                               background: TMDbImage.url(raw.backdrop_path, size: "w1280"), description: raw.overview,
+                               background: TMDbImage.url(raw.backdrop_path, size: "w1280"), description: raw.overview?.nonBlank,
                                releaseInfo: year, genres: raw.genres?.map(\.name) ?? [],
                                runtime: runtime.flatMap { $0 > 0 ? "\($0) min" : nil })
         return TMDbSearchMetadata(item: item, language: raw.original_language,
@@ -58,6 +58,8 @@ public struct TMDbSearchHits: Sendable, Equatable {
     public var people: [TMDbTitlePerson]
     /// How many TMDb ratings a title has, by `MetaPreview.identity`: how likely it is to be the one meant.
     public var votes: [String: Int]
+    /// Whether a title was left out because its IMDb id could not be asked for just then. Asked again, the answer may hold more.
+    public var isPartial = false
 
     public static let empty = TMDbSearchHits()
 

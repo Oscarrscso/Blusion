@@ -95,8 +95,11 @@ public struct OMDbRatings: Sendable {
     }
 
     /// Invalid keys and exhausted quotas are failures, so they do not become cached "no rating" answers.
+    /// Only an error about the key is a refused key: that pauses OMDb for every title. "Error getting data." is OMDb's own trouble.
     private static func failure(for error: String?) -> AddonError {
-        .http(status: error?.lowercased().contains("limit") == true ? 429 : 401)
+        let error = error?.lowercased() ?? ""
+        if error.contains("limit") { return .http(status: 429) }
+        return .http(status: error.contains("api key") ? 401 : 500)
     }
 
     private static func score(_ raw: String?, scale: Double, suffix: String = "") -> Double? {

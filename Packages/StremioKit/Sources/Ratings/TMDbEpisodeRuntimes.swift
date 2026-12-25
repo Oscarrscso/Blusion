@@ -14,6 +14,9 @@ public struct TMDbSeasonEpisodes: Sendable, Equatable {
 }
 
 extension TMDbRatings {
+    /// A season lists the crew and guests of every episode, and a long-running show can keep a thousand episodes in one season.
+    static let seasonLimits = FetchLimits(maxBytes: 16 * 1024 * 1024)
+
     /// How long each episode of one season runs, and its synopsis, keyed by episode number. Empty when the series or the season is
     /// unknown to TMDb. Throws `AddonError` for refusals and transport failures.
     public func seasonEpisodes(seriesIMDbID: String, season: Int) async throws -> TMDbSeasonEpisodes {
@@ -21,7 +24,7 @@ extension TMDbRatings {
               let show = try await tmdbID(imdbID: seriesIMDbID, type: "series") else { return TMDbSeasonEpisodes() }
         let (url, headers) = try request(path: ["tv", String(show), "season", String(season)])
         do {
-            let result = try await client.get(url, headers: headers, limits: FetchLimits(maxBytes: 512 * 1024), timeout: 6)
+            let result = try await client.get(url, headers: headers, limits: Self.seasonLimits, timeout: 6)
             return try Self.parseSeasonEpisodes(result.data)
         } catch AddonError.notFound {
             return TMDbSeasonEpisodes()

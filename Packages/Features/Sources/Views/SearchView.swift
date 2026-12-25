@@ -49,9 +49,7 @@ struct SearchView: View {
         .task {
             await model.refreshAvailability()
             model.prewarmAI()
-            if model.phase == .idle || model.aiPhase == .idle, !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                model.queryDidChange()
-            }
+            model.resume()
         }
         .onDisappear { model.cancel() }
         .onChange(of: router.tab) { old, _ in

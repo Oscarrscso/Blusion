@@ -287,12 +287,9 @@ public struct IMDbRatingsService: IMDbDataset {
 
     public func refreshIfNeeded() async -> IMDbDatasetRefresh {
         let ratings = await updater.updateIfNeeded()
-        let episodesChanged = await episodeIndex?.refreshIfNeeded() ?? false
-        if episodesChanged {
-            if case .updated = ratings { return ratings }
-            return .episodeIndexUpdated
-        }
-        return ratings
+        // New ratings are announced at once. The episode index is a much larger download, so it waits for the next call.
+        if case .updated = ratings { return ratings }
+        return await episodeIndex?.refreshIfNeeded() == true ? .episodeIndexUpdated : ratings
     }
 
     /// The data is a download that can always be fetched again, and IMDb's terms do not let us pass it on.

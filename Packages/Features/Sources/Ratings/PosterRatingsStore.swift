@@ -239,6 +239,12 @@ public final class PosterRatingsStore {
     public func refreshIMDbDataset() async {
         guard let dataset else { return }
         let outcome = await dataset.refreshIfNeeded()
+        announce(outcome)
+        // New scores are shown first; the episode index they came without is fetched by a second call.
+        if case .updated = outcome { announce(await dataset.refreshIfNeeded()) }
+    }
+
+    private func announce(_ outcome: IMDbDatasetRefresh) {
         switch outcome {
         case .updated(let titles):
             logger.log(.info, "IMDb ratings updated: \(titles) titles")
