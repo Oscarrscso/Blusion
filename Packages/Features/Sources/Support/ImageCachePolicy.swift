@@ -44,6 +44,13 @@ enum ImageCachePolicy {
         return now.timeIntervalSince(fetched) >= refreshAge(for: url)
     }
 
+    /// Whether an answer that held no picture is worth asking the server for again: when it is old, so it came from the disk cache and may
+    /// no longer be what the server sends. Not an SVG, which cannot be drawn whatever the answer.
+    static func isWorthAskingAgain(fetched: Date?, mimeType: String?, now: Date = Date()) -> Bool {
+        guard let fetched, mimeType?.lowercased() != "image/svg+xml" else { return false }
+        return now.timeIntervalSince(fetched) > 60
+    }
+
     /// The Date header of an HTTP response ("Wed, 14 Oct 2026 21:00:00 GMT"), or nil.
     static func date(fromHeader value: String?) -> Date? {
         guard let value else { return nil }

@@ -35,8 +35,10 @@ public enum ContainerSniffer {
             default: return .mp4
             }
         }
-        // QuickTime from before `ftyp`: the file opens with one of its other atoms.
-        if bytes.count >= 8, ["moov", "mdat", "wide", "free", "skip"].contains(String(decoding: bytes[4..<8], as: UTF8.self)) { return .mov }
+        // QuickTime from before `ftyp`: the file opens with one of its other atoms, each after its size. Only the media itself is ever so
+        // large that the size's first byte is not zero; text ("The free plan…") is no size.
+        if bytes.count >= 8, ["moov", "mdat", "wide", "free", "skip"].contains(String(decoding: bytes[4..<8], as: UTF8.self)),
+           bytes[0] == 0 || bytes[4] == UInt8(ascii: "m") { return .mov }
         // Matroska / WebM: EBML header.
         if bytes.starts(with: [0x1A, 0x45, 0xDF, 0xA3]) {
             let head = String(decoding: bytes.prefix(64), as: UTF8.self).lowercased()

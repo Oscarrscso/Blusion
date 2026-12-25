@@ -403,7 +403,7 @@ public struct StreamQuality: Sendable, Equatable {
     }
 
     /// A size such as "12.5 GB". "25 Mb/s" is a rate.
-    private static let sizePattern = #"(\d+(?:[.,]\d+)?)\s?(gb|gib|mb|mib)\b(?!\s?/\s?s)"#
+    private static let sizePattern = #"(\d+(?:[.,]\d+)?)\s?(gb|gib|mb|mib)\b(?!\s?/\s?s(?:ec)?\b)"#
 
     private static let dtsxPattern = #"\bdts[ .:\-]?(?:x|hd[ .\-]?ma[ .:\-]?x)\b"#
     private static let audioBitratePattern = #"([0-9]+(?:\.[0-9]+)?)\s*(?:kbps|kb/s|kbit/s)\b"#

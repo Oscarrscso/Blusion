@@ -297,16 +297,26 @@ actor ImagePipeline {
             return (image, false)
         }
         let (data, response) = try await session.data(from: url)
+        let fetched = ImageCachePolicy.date(fromHeader: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"))
+        do {
+            // A copy from the network is dated about now, so only one that has been on disk a while is old enough to be due.
+            // One with no date is checked once, and dated then (see `revalidate`).
+            return (try picture(in: data, response, maxPixelSize: maxPixelSize), ImageCachePolicy.isDueForRefresh(url: url, fetched: fetched))
+        } catch {
+            // The disk cache gives back what the server once sent in the picture's place, a login page or "not found". Ask the server now.
+            guard ImageCachePolicy.isWorthAskingAgain(fetched: fetched, mimeType: response.mimeType) else { throw error }
+            let (data, response) = try await session.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+            return (try picture(in: data, response, maxPixelSize: maxPixelSize), false)
+        }
+    }
+
+    /// The picture a server's answer holds.
+    private nonisolated static func picture(in data: Data, _ response: URLResponse, maxPixelSize: CGFloat?) throws -> UIImage {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw ImagePipelineError.httpStatus(http.statusCode)
         }
-        guard let image = decode(data, maxPixelSize: maxPixelSize) else {
-            throw ImagePipelineError.undecodable
-        }
-        // A copy from the network is dated about now, so only one that has been on disk a while is old enough to be due.
-        // One with no date is checked once, and dated then (see `revalidate`).
-        let fetched = ImageCachePolicy.date(fromHeader: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"))
-        return (image, ImageCachePolicy.isDueForRefresh(url: url, fetched: fetched))
+        guard let image = decode(data, maxPixelSize: maxPixelSize) else { throw ImagePipelineError.undecodable }
+        return image
     }
 
     /// Checks a picture that has been on disk a while for a newer copy, in the background, at the lowest priority, one at a time, and only

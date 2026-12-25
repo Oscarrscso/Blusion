@@ -66,7 +66,8 @@ enum AISearchGrounding {
         // What the words rule out is never a theme, whether or not the model said so: "movies without violence" asked for violence.
         let ruledOut = Set(read.filter(\.isRuledOut).map(\.word))
         var excluded = hasNegation(rest) ? reading.excludedTopics.filter { sharesWord($0, with: rest) } : []
-        for topic in ruledOutTopics(in: read) where !excluded.contains(where: { sharesWord($0, with: topic) }) { excluded.append(topic) }
+        // A title the words name whole ("Without Remorse") rules nothing out.
+        for topic in titlesFromWords && titleLike ? [] : ruledOutTopics(in: read) where !excluded.contains(where: { sharesWord($0, with: topic) }) { excluded.append(topic) }
         let candidates = (reading.themes + filters.moods).filter { !words($0).isSubset(of: ruledOut) }
         filters.moods = themes(candidates, in: rest, excluding: excluded)
         let judged = judgement(in: rest)
