@@ -133,6 +133,8 @@ struct DataResetService: Sendable {
             services.searchHistory.save([])
             await services.posterRatings.forgetAll()
             await services.handoffs.clear()
+            // Last: Blusion makes channels of its own from the history and saved titles, which are gone by now.
+            await BlusionTVModel.shared(services: services).eraseEverything()
         }
         return result
     }
