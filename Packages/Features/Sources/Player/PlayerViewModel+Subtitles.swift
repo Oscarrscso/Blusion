@@ -279,7 +279,7 @@ extension PlayerViewModel {
     private func renumberEmbeddedChoice() {
         guard renumbersEmbeddedChoice, case .embedded = subtitleChoice, let id = state.selectedEmbeddedSubtitleID,
               embeddedSubtitleTracks.contains(where: { $0.id == id }) else { return }
-        renumbersEmbeddedChoice = false
+        // Followed until the next choice: an engine can start with a track of its own before the chosen one is back on.
         if automaticChoice == subtitleChoice { automaticChoice = .embedded(id) }
         subtitleChoice = .embedded(id)
     }
